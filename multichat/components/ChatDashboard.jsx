@@ -779,7 +779,7 @@ export default function ChatDashboard({
       monthsSubscribed: msg.monthsSubscribed || null,
       channel: msg.channel || null,
       showPlatformLogo: !!settings.highlightShowPlatformLogo,
-      autoHideSeconds: settings.overlayFadeTime || 8
+      autoHideSeconds: isMembershipEvent ? (7 * 60) : (settings.overlayFadeTime || 8)
     };
 
     setActiveHighlightId(msg.id);

@@ -178,9 +178,11 @@ export default function HighlightOverlay({ previewData = null }) {
     }, 300);
 
     // Duration logic matching youtube.js line 480-492:
-    // appliedAmount -> config.autoHideSeconds -> fallback 4s
+    // Memberships: 7 minutes (420s) -> appliedAmount -> config.autoHideSeconds -> fallback 4s
     let durationSeconds = null;
-    if (data.amountValue !== null && data.amountValue !== undefined) {
+    if (data.isMembership) {
+      durationSeconds = 7 * 60; // 7 minutes for memberships
+    } else if (data.amountValue !== null && data.amountValue !== undefined) {
       const mapped = getDurationForAmount(data.amountValue);
       if (mapped) durationSeconds = mapped;
     }
