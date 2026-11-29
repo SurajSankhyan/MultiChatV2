@@ -39,7 +39,8 @@ import {
   AtSignIcon,
   SidebarOpenedIcon,
   SidebarClosedIcon,
-  ChattersIcon
+  ChattersIcon,
+  SettingsIcon
 } from './CustomIcons';
 import ChatFeed, { checkIsMentioned, GLOBAL_AVATAR_CACHE } from './ChatFeed';
 import ChatInput from './ChatInput';
@@ -1214,6 +1215,31 @@ export default function ChatDashboard({
             if (seen.has(item.id)) continue;
             seen.add(item.id);
           }
+          // Extra guard against duplicate gift purchases in batch or recent history
+          const isItemGift = item?.platform === 'youtube' && (
+            item?.eventDetails?.subType === 'gift_purchase' || 
+            item?.isGift || 
+            item?.eventDetails?.isGift ||
+            (typeof item?.text === 'string' && /membership\s*gift/i.test(item.text))
+          );
+          if (isItemGift) {
+            const itemUser = (item.channelId || item.authorChannelId || item.username || '').replace(/^@+/, '').trim().toLowerCase();
+            const itemDisplay = (item.displayName || '').replace(/^@+/, '').trim().toLowerCase();
+            const itemTime = Number(item.rawTimestamp) || Date.now();
+            const matchesGift = (m) => {
+              if (m.platform !== 'youtube') return false;
+              const mIsGift = m.isGift || m.eventDetails?.isGift || m.eventDetails?.subType === 'gift_purchase' || (typeof m.text === 'string' && /membership\s*gift/i.test(m.text));
+              if (!mIsGift) return false;
+              const mUser = (m.channelId || m.authorChannelId || m.username || '').replace(/^@+/, '').trim().toLowerCase();
+              const mDisplay = (m.displayName || '').replace(/^@+/, '').trim().toLowerCase();
+              const sameUser = (itemUser && mUser && itemUser === mUser) || (itemDisplay && mDisplay && itemDisplay === mDisplay) || (!itemUser && !mUser);
+              if (!sameUser) return false;
+              const mTime = Number(m.rawTimestamp) || itemTime;
+              return Math.abs(itemTime - mTime) < 15000;
+            };
+            const isDupInBatchOrPrev = toAdd.some(matchesGift) || prev.some(matchesGift);
+            if (isDupInBatchOrPrev) continue;
+          }
           toAdd.push(item);
         }
         if (toAdd.length === 0) return prev;
@@ -1379,27 +1405,42 @@ export default function ChatDashboard({
       }
 
       // Deduplicate membership and gift events (prevent double membership gift cards)
-      if (msg && msg.platform === 'youtube' && (msg.eventType === 'subscription' || msg.eventType === 'membership' || msg.isGift || msg.eventDetails?.subType === 'gift_purchase')) {
+      const isGiftEvent = msg && msg.platform === 'youtube' && (
+        msg.eventType === 'subscription' || 
+        msg.eventType === 'membership' || 
+        msg.isGift || 
+        msg.eventDetails?.isGift || 
+        msg.eventDetails?.subType === 'gift_purchase' ||
+        (typeof msg.text === 'string' && /membership\s*gift/i.test(msg.text))
+      );
+      if (isGiftEvent) {
         const u = (msg.username || '').replace(/^@+/, '').trim().toLowerCase();
         const d = (msg.displayName || '').replace(/^@+/, '').trim().toLowerCase();
         const cId = (msg.channelId || msg.authorChannelId || '').trim().toLowerCase();
         const subType = msg.eventDetails?.subType || msg.eventType;
         const msgTime = Number(msg.rawTimestamp) || Date.now();
 
-        const isDuplicateGift = (messagesRef.current || []).some(m => {
+        // Check both rendered messages and buffered messages waiting to drain
+        const allCandidates = [
+          ...(messagesRef.current || []),
+          ...(messageBuffer || [])
+        ];
+
+        const isDuplicateGift = allCandidates.some(m => {
           if (m.platform !== 'youtube') return false;
           if (m.id && msg.id && m.id === msg.id) return true;
-          const mTime = Number(m.rawTimestamp) || 0;
+          const mTime = Number(m.rawTimestamp) || msgTime;
           if (Math.abs(msgTime - mTime) > 15000) return false;
 
           const mU = (m.username || '').replace(/^@+/, '').trim().toLowerCase();
           const mD = (m.displayName || '').replace(/^@+/, '').trim().toLowerCase();
           const mCId = (m.channelId || m.authorChannelId || '').trim().toLowerCase();
-          const sameUser = (cId && mCId && cId === mCId) || (u && mU && u === mU) || (d && mD && d === mD);
+          const sameUser = (cId && mCId && cId === mCId) || (u && mU && u === mU) || (d && mD && d === mD) || (!cId && !mCId && !u && !mU);
           if (!sameUser) return false;
 
-          const mSubType = m.eventDetails?.subType || m.eventType;
-          if (subType === 'gift_purchase' && mSubType === 'gift_purchase') {
+          const mIsGift = m.isGift || m.eventDetails?.isGift || m.eventDetails?.subType === 'gift_purchase' || (typeof m.text === 'string' && /membership\s*gift/i.test(m.text));
+          const msgIsGift = msg.isGift || msg.eventDetails?.isGift || subType === 'gift_purchase' || (typeof msg.text === 'string' && /membership\s*gift/i.test(msg.text));
+          if (mIsGift && msgIsGift) {
             return true;
           }
           if (m.text && msg.text && m.text.trim().toLowerCase() === msg.text.trim().toLowerCase()) {
@@ -4039,7 +4080,7 @@ export default function ChatDashboard({
                         setIsProfileOpen(false);
                       }}
                     >
-                      <Sliders size={14} style={{ color: 'var(--accent-color, #00bf63)' }} />
+                      <SettingsIcon size={14} style={{ color: 'var(--accent-color, #00bf63)' }} />
                       <span>Settings</span>
                     </button>
                   </li>

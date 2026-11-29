@@ -2927,8 +2927,14 @@ body {
 }
 
 .message-context-menu-item.destructive:hover {
-  background: rgba(239, 68, 68, 0.12) !important;
-  color: #fca5a5 !important;
+  background: #ef4444 !important;
+  color: #ffffff !important;
+}
+
+.message-context-menu-item.destructive:hover svg,
+.message-context-menu-item.destructive:hover svg path {
+  fill: #ffffff !important;
+  color: #ffffff !important;
 }
 
 /* Chatter details popup modal overlay */
@@ -5420,12 +5426,28 @@ input[type="range"]::-moz-range-thumb:hover {
   background-color: transparent !important;
   border: none !important;
   border-radius: 8px !important;
-  transform: rotate(90deg) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  color: #888888 !important;
+  transform: none !important;
   box-shadow: none !important;
+  cursor: pointer !important;
+  transition: all 0.2s ease !important;
 }
 
 .capsule-setting-btn:hover {
-  background-color: rgba(255, 255, 255, 0.03) !important;
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  color: #ffffff !important;
+}
+
+.capsule-setting-btn svg {
+  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), color 0.2s ease;
+}
+
+.capsule-setting-btn:hover svg {
+  transform: rotate(45deg);
+  color: #ffffff !important;
 }
 
 /* Fix membership card dropdown context menu cropping */

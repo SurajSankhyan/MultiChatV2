@@ -339,11 +339,35 @@ export class ChatSimulator {
           type: 'Super Sticker',
           stickerUrl: 'https://www.gstatic.com/youtube/img/stickers/celebration/party_popper.png'
         };
+      } else if (rolls > 0.1) {
+        // Milestone celebration (e.g. Member for 21 months)
+        eventType = 'subscription';
+        const monthsList = [2, 3, 6, 12, 21, 24, 36];
+        const mCount = monthsList[Math.floor(Math.random() * monthsList.length)];
+        const milestoneText = `Member for ${mCount} months`;
+        const tierName = Math.random() > 0.5 ? 'Bunny Squad' : 'VIP Member';
+        text = `${milestoneText} - ${tierName}`;
+        details = { 
+          subType: 'milestone',
+          months: `${mCount} months`,
+          tier: tierName,
+          milestoneText: milestoneText,
+          hasUserMessage: false,
+          headerBg: '#0f9d58', 
+          bodyBg: '#0b8043', 
+          authorTextColor: '#ffffff' 
+        };
       } else {
         // Direct individual membership purchase
         eventType = 'subscription';
         text = `joined the channel membership!`;
-        details = { tier: 'Member', headerBg: '#0f9d58', bodyBg: '#0b8043', authorTextColor: '#ffffff' };
+        details = { 
+          subType: 'new_member',
+          tier: 'Bunny Squad', 
+          headerBg: '#0f9d58', 
+          bodyBg: '#0b8043', 
+          authorTextColor: '#ffffff' 
+        };
       }
     } else if (platform === 'kick') {
       const rolls = Math.random();

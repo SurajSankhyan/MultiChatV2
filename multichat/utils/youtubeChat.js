@@ -132,9 +132,33 @@ export class YoutubeChatClient {
     this.onNameResolved = onNameResolvedCallback;
     this.onMessageDeleted = onMessageDeletedCallback;
     this.activePolls = new Map(); // channelName -> { intervalId, videoId, apiKey, continuationToken }
+    this.recentGiftPurchases = new Map(); // Global deduplication for YouTube gift memberships
     
     // Direct HTML scraper fallback only (no third-party proxy URLs)
     this.proxies = [];
+  }
+
+  checkAndRecordGiftPurchase(giverKey, giftCount) {
+    if (!this.recentGiftPurchases) {
+      this.recentGiftPurchases = new Map();
+    }
+    const cleanGiver = (giverKey || 'gift').toLowerCase().replace(/^@+/, '').trim();
+    const giftKey = `${cleanGiver}_${giftCount || 1}`;
+    const now = Date.now();
+    
+    // Prune stale records (> 30s)
+    if (this.recentGiftPurchases.size > 200) {
+      for (const [k, time] of this.recentGiftPurchases.entries()) {
+        if (now - time > 30000) this.recentGiftPurchases.delete(k);
+      }
+    }
+
+    const lastSeen = this.recentGiftPurchases.get(giftKey);
+    if (lastSeen && (now - lastSeen) < 15000) {
+      return true; // Duplicate! Suppress
+    }
+    this.recentGiftPurchases.set(giftKey, now);
+    return false; // Not a duplicate
   }
 
   connect() {
@@ -1416,6 +1440,7 @@ export class YoutubeChatClient {
         isPolling: false,
         rankSlots: { 1: null, 2: null, 3: null },
         contributorDonationMap: new Map(),
+        recentGiftPurchases: new Map(),
         recordDonation(userKey, amount) {
           if (!userKey || isNaN(amount) || amount <= 0) return;
           const k = String(userKey).toLowerCase().trim();
@@ -1772,17 +1797,30 @@ export class YoutubeChatClient {
               return;
             }
 
-            // 3. Process live banner
-            if (!item && action.addBannerRenderer?.bannerRenderer?.liveChatBannerRenderer?.contents) {
-              item = action.addBannerRenderer.bannerRenderer.liveChatBannerRenderer.contents;
+            // 3. Ignore live banner actions (these are temporary top-pinned banners like gift announcements or pinned messages, already delivered via addChatItemAction)
+            if (action.addBannerRenderer) {
+              return;
             }
 
-            // 4. Process direct action panel or endpoint
+            // 4. Process direct action panel or endpoint (never unpack membership/sponsorship announcements from panels)
             if (!item && action.showLiveChatActionPanelAction?.panelToShow?.liveChatActionPanelRenderer?.contents) {
-              item = action.showLiveChatActionPanelAction.panelToShow.liveChatActionPanelRenderer.contents;
+              const panelContents = action.showLiveChatActionPanelAction.panelToShow.liveChatActionPanelRenderer.contents;
+              const isMembershipOrGiftPanel = panelContents?.liveChatSponsorshipsGiftPurchaseAnnouncementRenderer ||
+                                              panelContents?.liveChatMembershipItemRenderer ||
+                                              panelContents?.liveChatSponsorshipsItemRenderer ||
+                                              panelContents?.liveChatPaidMessageRenderer;
+              if (!isMembershipOrGiftPanel) {
+                item = panelContents;
+              }
             }
             if (!item && action.showLiveChatItemEndpoint?.renderer) {
-              item = action.showLiveChatItemEndpoint.renderer;
+              const epRenderer = action.showLiveChatItemEndpoint.renderer;
+              const isMembershipOrGiftEp = epRenderer?.liveChatSponsorshipsGiftPurchaseAnnouncementRenderer ||
+                                           epRenderer?.liveChatMembershipItemRenderer ||
+                                           epRenderer?.liveChatSponsorshipsItemRenderer;
+              if (!isMembershipOrGiftEp) {
+                item = epRenderer;
+              }
             }
 
             // 5. Process direct jewel / gift action wrappers or action panels
@@ -2128,15 +2166,29 @@ export class YoutubeChatClient {
         return;
       }
 
-      if (!item && action.addBannerRenderer?.bannerRenderer?.liveChatBannerRenderer?.contents) {
-        item = action.addBannerRenderer.bannerRenderer.liveChatBannerRenderer.contents;
+      // Never unpack banner renderer into a separate chat item to prevent duplicating addChatItemAction
+      if (!item && action.addBannerRenderer) {
+        return;
       }
 
       if (!item && action.showLiveChatActionPanelAction?.panelToShow?.liveChatActionPanelRenderer?.contents) {
-        item = action.showLiveChatActionPanelAction.panelToShow.liveChatActionPanelRenderer.contents;
+        const panelContents = action.showLiveChatActionPanelAction.panelToShow.liveChatActionPanelRenderer.contents;
+        const isMembershipOrGiftPanel = panelContents?.liveChatSponsorshipsGiftPurchaseAnnouncementRenderer ||
+                                        panelContents?.liveChatMembershipItemRenderer ||
+                                        panelContents?.liveChatSponsorshipsItemRenderer ||
+                                        panelContents?.liveChatPaidMessageRenderer;
+        if (!isMembershipOrGiftPanel) {
+          item = panelContents;
+        }
       }
       if (!item && action.showLiveChatItemEndpoint?.renderer) {
-        item = action.showLiveChatItemEndpoint.renderer;
+        const epRenderer = action.showLiveChatItemEndpoint.renderer;
+        const isMembershipOrGiftEp = epRenderer?.liveChatSponsorshipsGiftPurchaseAnnouncementRenderer ||
+                                     epRenderer?.liveChatMembershipItemRenderer ||
+                                     epRenderer?.liveChatSponsorshipsItemRenderer;
+        if (!isMembershipOrGiftEp) {
+          item = epRenderer;
+        }
       }
       
       if (!item) {
@@ -2206,66 +2258,126 @@ export class YoutubeChatClient {
                             extractTextNode(renderer.headerText) || 
                             extractTextNode(renderer.header_text) || 
                             extractTextNode(renderer.header?.liveChatSponsorshipsHeaderRenderer?.primaryText) ||
+                            extractTextNode(renderer.header?.liveChatSponsorshipsHeaderRenderer?.primary_text) ||
+                            extractTextNode(renderer.header?.liveChatSponsorshipsHeaderRenderer?.headerPrimaryText) ||
+                            extractTextNode(renderer.header?.liveChatMembershipHeaderRenderer?.primaryText) ||
+                            extractTextNode(renderer.header?.liveChatMembershipHeaderRenderer?.primary_text) ||
+                            extractTextNode(renderer.header?.liveChatMembershipHeaderRenderer?.headerPrimaryText) ||
                             extractTextNode(renderer.header?.primaryText) ||
+                            extractTextNode(renderer.header?.primary_text) ||
+                            extractTextNode(renderer.header?.headerPrimaryText) ||
+                            extractTextNode(renderer.header?.headerText) ||
+                            extractTextNode(renderer.title) ||
                             extractTextNode(item.headerPrimaryText) ||
-                            extractTextNode(item.header_primary_text) || '';
+                            extractTextNode(item.header_primary_text) ||
+                            extractTextNode(item.primaryText) || '';
 
         const subtextText = extractTextNode(renderer.headerSubtext) || 
                             extractTextNode(renderer.header_subtext) || 
                             extractTextNode(renderer.subtext) || 
                             extractTextNode(renderer.header?.liveChatSponsorshipsHeaderRenderer?.subtext) ||
+                            extractTextNode(renderer.header?.liveChatSponsorshipsHeaderRenderer?.headerSubtext) ||
+                            extractTextNode(renderer.header?.liveChatMembershipHeaderRenderer?.subtext) ||
+                            extractTextNode(renderer.header?.liveChatMembershipHeaderRenderer?.headerSubtext) ||
                             extractTextNode(renderer.header?.subtext) ||
+                            extractTextNode(renderer.header?.headerSubtext) ||
+                            extractTextNode(renderer.subtitle) ||
                             extractTextNode(item.headerSubtext) ||
-                            extractTextNode(item.header_subtext) || '';
+                            extractTextNode(item.header_subtext) ||
+                            extractTextNode(item.subtext) || '';
 
         // Extract any user custom message attached to the milestone celebration
         let userCustomMessage = extractTextNode(renderer.message);
 
-        // Check if this is a renewal milestone celebration (e.g. "Member for 21 months") or a new member
+        // Check authorBadges for member duration (e.g. "Member (21 months)", "Member (1 year, 9 months)", "Member for 21 months")
+        let badgeDurationText = null;
+        const candidateBadges = [
+          ...(Array.isArray(renderer.authorBadges) ? renderer.authorBadges : []),
+          ...(Array.isArray(renderer.author?.badges) ? renderer.author.badges : []),
+          ...(Array.isArray(item.authorBadges) ? item.authorBadges : []),
+          ...(Array.isArray(action.authorBadges) ? action.authorBadges : []),
+          ...(Array.isArray(renderer.header?.liveChatSponsorshipsHeaderRenderer?.authorBadges) ? renderer.header.liveChatSponsorshipsHeaderRenderer.authorBadges : []),
+          ...(Array.isArray(renderer.header?.liveChatMembershipHeaderRenderer?.authorBadges) ? renderer.header.liveChatMembershipHeaderRenderer.authorBadges : []),
+          ...(Array.isArray(renderer.header?.authorBadges) ? renderer.header.authorBadges : [])
+        ];
+
+        for (const b of candidateBadges) {
+          if (!b) continue;
+          const br = b.liveChatAuthorBadgeRenderer || b.authorBadgeRenderer || b;
+          const label = String(br.tooltip || br.accessibility?.accessibilityData?.label || br.label || '').trim();
+          if (!label) continue;
+          
+          const bm = label.match(/Member\s*(?:\(([^)]+)\)|for\s+([^,)]+)|since\s+([^,)]+))/i) ||
+                     label.match(/\b([0-9]+\s*(?:years?|months?|weeks?)(?:[,\s]+[0-9]+\s*(?:months?|days?))?)/i);
+          if (bm) {
+            const rawVal = (bm[1] || bm[2] || bm[3] || bm[0]).trim();
+            if (rawVal && !/new|0\s*month/i.test(rawVal)) {
+              badgeDurationText = rawVal;
+              break;
+            }
+          }
+        }
+
+        // Comprehensive duration regex for headers
         const combinedHeader = `${primaryText} ${subtextText}`.trim();
-        const durationRegex = /(?:Member (?:for|since)\s+)?([0-9]+\s*(?:months?|years?|days?|weeks?))/i;
+        const durationRegex = /(?:Member\s*(?:\(([^)]+)\)|(?:for|since)\s+))?([0-9]+\s*(?:years?|months?|weeks?)(?:[,\s]+[0-9]+\s*(?:months?|days?))?)/i;
         const monthMatch = primaryText.match(durationRegex) ||
                            subtextText.match(durationRegex) ||
                            combinedHeader.match(durationRegex);
 
         const hasDurationKeywords = /(?:months?|years?|weeks?)/i.test(primaryText) || /(?:months?|years?|weeks?)/i.test(subtextText);
-        const isMilestone = !!monthMatch || 
-                            /Member (?:for|since)/i.test(combinedHeader) || 
+        let durationStr = (monthMatch ? (monthMatch[2] || monthMatch[1]) : null) || badgeDurationText;
+
+        const isMilestone = Boolean(durationStr) ||
+                            /Member (?:for|since|\()/i.test(combinedHeader) ||
                             (hasDurationKeywords && !/Welcome|Joined|New/i.test(combinedHeader)) ||
                             (!!userCustomMessage && !/Welcome to/i.test(combinedHeader));
 
         let milestoneDisplay = null;
         let tierDisplay = null;
-        let durationStr = monthMatch ? monthMatch[1] : null;
 
         if (isMilestone) {
-          if (/Member (?:for|since)/i.test(primaryText) || /(?:months?|years?|weeks?)/i.test(primaryText)) {
-            milestoneDisplay = (/Member (?:for|since)/i.test(primaryText))
-              ? primaryText
-              : (durationStr ? `Member for ${durationStr}` : primaryText);
+          if (/Member (?:for|since)/i.test(primaryText)) {
+            milestoneDisplay = primaryText;
             tierDisplay = subtextText || '';
-          } else if (/Member (?:for|since)/i.test(subtextText) || /(?:months?|years?|weeks?)/i.test(subtextText)) {
-            milestoneDisplay = (/Member (?:for|since)/i.test(subtextText))
-              ? subtextText
-              : (durationStr ? `Member for ${durationStr}` : subtextText);
+          } else if (/Member (?:for|since)/i.test(subtextText)) {
+            milestoneDisplay = subtextText;
             tierDisplay = primaryText || '';
+          } else if (durationStr) {
+            milestoneDisplay = durationStr.toLowerCase().startsWith('member') ? durationStr : `Member for ${durationStr}`;
+            tierDisplay = subtextText || primaryText || '';
           } else {
-            milestoneDisplay = durationStr ? `Member for ${durationStr}` : (primaryText || 'Member milestone');
+            milestoneDisplay = primaryText || 'Member milestone';
             tierDisplay = subtextText || '';
           }
         } else {
           // New member joining
-          tierDisplay = subtextText || primaryText.replace(/^Welcome to\s+/i, '').replace(/!+$/, '') || 'Member';
+          tierDisplay = subtextText || primaryText || 'Member';
         }
 
-        // If tierDisplay is identical to milestoneDisplay, clear tierDisplay so it doesn't repeat
-        if (tierDisplay && milestoneDisplay && tierDisplay.toLowerCase().trim() === milestoneDisplay.toLowerCase().trim()) {
-          tierDisplay = '';
+        // Clean tierDisplay
+        if (tierDisplay) {
+          tierDisplay = tierDisplay.replace(/^Welcome to\s+/i, '').replace(/!+$/, '').trim();
+          if (milestoneDisplay && tierDisplay.toLowerCase() === milestoneDisplay.toLowerCase()) {
+            tierDisplay = '';
+          }
+          if (durationStr && tierDisplay.toLowerCase() === durationStr.toLowerCase()) {
+            tierDisplay = '';
+          }
+          if (tierDisplay.toLowerCase().includes('member for') || tierDisplay.toLowerCase().includes('member since')) {
+            tierDisplay = '';
+          }
+          if (durationRegex.test(tierDisplay) || /^[0-9]+\s*(?:months?|years?|weeks?)/i.test(tierDisplay)) {
+            tierDisplay = '';
+          }
+          if (tierDisplay.toLowerCase() === 'member') {
+            tierDisplay = '';
+          }
         }
 
         eventDetails = {
           subType: isMilestone ? 'milestone' : 'new_member',
-          months: durationStr || (monthMatch ? monthMatch[1] : null),
+          months: durationStr || (monthMatch ? (monthMatch[2] || monthMatch[1]) : null),
           tier: tierDisplay || 'Member',
           milestoneText: isMilestone ? milestoneDisplay : null,
           hasUserMessage: !!userCustomMessage,
@@ -2276,9 +2388,11 @@ export class YoutubeChatClient {
         };
 
         if (isMilestone) {
-          text = userCustomMessage || milestoneDisplay || 'Membership Milestone!';
+          text = userCustomMessage 
+            ? `${milestoneDisplay}: ${userCustomMessage}`
+            : (tierDisplay && tierDisplay !== 'Member' ? `${milestoneDisplay} - ${tierDisplay}` : milestoneDisplay);
         } else {
-          text = primaryText || subtextText || 'Joined Channel Membership!';
+          text = tierDisplay && tierDisplay !== 'Member' ? `Welcome to ${tierDisplay}!` : (primaryText || subtextText || 'Joined Channel Membership!');
         }
       } else if (item.liveChatPaidStickerRenderer) {
         renderer = item.liveChatPaidStickerRenderer;
@@ -2441,6 +2555,16 @@ export class YoutubeChatClient {
           bodyBg: '#0b8043',
           authorTextColor: '#ffffff'
         };
+
+        const giverKey = renderer.authorExternalChannelId || 
+                         header?.authorExternalChannelId || 
+                         renderer.header?.authorExternalChannelId || 
+                         extractAuthorChannelId([renderer, header, item]) ||
+                         extractAuthorName([renderer, header, item], text) || 
+                         'gift';
+        if (this.checkAndRecordGiftPurchase(giverKey, giftCount)) {
+          return; // Suppress duplicate gift purchase announcement within 15 seconds
+        }
       } else if (item.liveChatSponsorshipsGiftRedemptionAnnouncementRenderer) {
         renderer = item.liveChatSponsorshipsGiftRedemptionAnnouncementRenderer;
         isSystemEvent = false;

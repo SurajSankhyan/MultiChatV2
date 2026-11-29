@@ -1,5 +1,6 @@
 import React from 'react';
 import { Tv, Calendar, Users, Star, User, Ban, X, ExternalLink, Maximize2, Minimize2, Volume2 } from 'lucide-react';
+import { SpeakerIcon } from './CustomIcons';
 import PlatformLogo, { DefaultSubscriberBadge, KickGiftedSubsBadge, TwitchDefaultSubscriberBadge } from './PlatformLogo';
 import { parseMessageContent } from '../utils/emotes';
 import { getLiveTwitchBadgeUrl } from '../utils/twitchChat';
@@ -1180,7 +1181,7 @@ export default function ChatterInsights({
                         e.currentTarget.style.transform = 'scale(1)';
                       }}
                     >
-                      <Volume2 size={16} />
+                      <SpeakerIcon size={16} />
                     </button>
                   </TooltipTrigger>
                   <TooltipContent side="top" align="center">
@@ -1436,7 +1437,7 @@ export default function ChatterInsights({
                                     handleSpeakSuperchat(log);
                                   }}
                                 >
-                                  <Volume2 size={14} style={{ verticalAlign: 'middle' }} />
+                                  <SpeakerIcon size={14} style={{ verticalAlign: 'middle' }} />
                                 </button>
                               </div>
                               <span className="chatter-modal-log-time" style={{ color: authorTextColor, opacity: 0.8, fontSize: '11px' }}>

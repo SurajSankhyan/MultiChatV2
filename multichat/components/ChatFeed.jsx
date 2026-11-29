@@ -19,7 +19,8 @@ import {
   EyeOffIcon,
   EyeIcon,
   YoutubeModeratorIcon,
-  TrashIcon
+  TrashIcon,
+  SpeakerIcon
 } from './CustomIcons';
 
 const appStartTime = Date.now();
@@ -482,7 +483,7 @@ const ChatMessageRow = React.memo(({
                         handleSpeakSuperchat(msg);
                       }}
                     >
-                      <Volume2 size={15} style={{ verticalAlign: 'middle' }} />
+                      <SpeakerIcon size={15} style={{ verticalAlign: 'middle' }} />
                     </button>
                   </div>
                   <div className="superchat-actions" style={{ display: 'flex', alignItems: 'center', gap: '6px', position: 'relative' }} onClick={(e) => e.stopPropagation()}>
@@ -607,7 +608,7 @@ const ChatMessageRow = React.memo(({
               </div>
 
               {/* 1. Milestone Celebration (e.g. "Member for 21 months" + "Bunny Squad") */}
-              {(msg.eventDetails?.subType === 'milestone' || msg.eventDetails?.milestoneText || msg.eventDetails?.months) ? (
+              {(msg.eventDetails?.subType === 'milestone' || msg.eventDetails?.milestoneText || msg.eventDetails?.months || (typeof msg.text === 'string' && /(?:member\s*(?:for|since|\()|[0-9]+\s*(?:months?|years?))/i.test(msg.text))) ? (
                 <>
                   <div 
                     className="membership-milestone-text" 
@@ -618,9 +619,21 @@ const ChatMessageRow = React.memo(({
                       lineHeight: '1.25' 
                     }}
                   >
-                    {msg.eventDetails?.milestoneText || (msg.eventDetails?.months ? `Member for ${msg.eventDetails.months}` : 'Member Milestone')}
+                    {(() => {
+                      let mText = msg.eventDetails?.milestoneText || (msg.eventDetails?.months ? `Member for ${msg.eventDetails.months}` : null);
+                      if (!mText && typeof msg.text === 'string') {
+                        const m = msg.text.match(/(?:Member\s*(?:\(([^)]+)\)|(?:for|since)\s+))?([0-9]+\s*(?:years?|months?|weeks?)(?:[,\s]+[0-9]+\s*(?:months?|days?))?)/i);
+                        if (m) mText = `Member for ${m[2] || m[1] || m[0]}`;
+                      }
+                      mText = mText || 'Member Milestone';
+                      return mText.toLowerCase().startsWith('member') ? mText : `Member for ${mText}`;
+                    })()}
                   </div>
-                  {msg.eventDetails?.tier && msg.eventDetails.tier !== msg.eventDetails?.milestoneText && msg.eventDetails.tier !== 'Member' && (
+                  {msg.eventDetails?.tier && 
+                   msg.eventDetails.tier.toLowerCase() !== 'member' && 
+                   !msg.eventDetails.tier.toLowerCase().includes('member for') && 
+                   !msg.eventDetails.tier.toLowerCase().includes('member since') && 
+                   msg.eventDetails.tier.toLowerCase() !== (msg.eventDetails?.milestoneText || '').toLowerCase() && (
                     <div 
                       className="membership-tier-subtext" 
                       style={{ 
@@ -660,7 +673,11 @@ const ChatMessageRow = React.memo(({
                     }}
                   >
                     <span style={{ fontSize: '14px' }}>🎉</span>
-                    {msg.eventDetails?.tier ? `Welcome to ${msg.eventDetails.tier}!` : (msg.text || 'New Member')}
+                    {msg.eventDetails?.tier && msg.eventDetails.tier !== 'Member'
+                      ? (msg.eventDetails.tier.toLowerCase().startsWith('welcome to') ? msg.eventDetails.tier : `Welcome to ${msg.eventDetails.tier}!`)
+                      : (msg.text && !msg.text.toLowerCase().includes('joined') && !msg.text.toLowerCase().includes('channel')
+                          ? (msg.text.toLowerCase().startsWith('welcome to') ? msg.text : `Welcome to ${msg.text}!`)
+                          : 'New Member!')}
                   </div>
                   {msg.eventDetails?.tier && !msg.text?.includes(msg.eventDetails.tier) && (
                     <div 
@@ -745,7 +762,7 @@ const ChatMessageRow = React.memo(({
                       });
                     }}
                   >
-                    <Volume2 size={15} />
+                    <SpeakerIcon size={15} />
                   </button>
                 </TooltipTrigger>
                 <TooltipContent side="top" align="center">
@@ -1291,7 +1308,7 @@ const ChatMessageRow = React.memo(({
                     handleSpeakMessage(msg);
                   }}
                 >
-                  <Volume2 size={15} />
+                  <SpeakerIcon size={15} />
                 </button>
               </TooltipTrigger>
               <TooltipContent side="top" align="center">
@@ -3077,7 +3094,7 @@ export default function ChatFeed({
           {/* 5. Put User in Timeout */}
           <button 
             type="button"
-            className="message-context-menu-item warning"
+            className="message-context-menu-item"
             onClick={() => {
               setTimeoutTargetMsg(menuPos.msg);
               setActiveMenuId(null);
@@ -3113,7 +3130,7 @@ export default function ChatFeed({
             return (
               <button 
                 type="button"
-                className="message-context-menu-item destructive"
+                className="message-context-menu-item"
                 onClick={() => {
                   onBanUser && onBanUser(menuPos.msg);
                   setActiveMenuId(null);
@@ -3144,7 +3161,7 @@ export default function ChatFeed({
                 </>
               ) : (
                 <>
-                  <YoutubeModeratorIcon size={14} color="#5e84f1" style={{ marginRight: '8px', opacity: 0.8 }} />
+                  <YoutubeModeratorIcon size={14} color="#3ea6ff" style={{ marginRight: '8px', opacity: 0.8 }} />
                   <span>Add as moderator</span>
                 </>
               )}

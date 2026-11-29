@@ -6,6 +6,7 @@ import AnimatedDropdown from './ui/animated-dropdown';
 import PairingCodeModal from './PairingCodeModal';
 import {
   AppearanceIcon,
+  SettingsIcon,
   ModerationIcon,
   ChannelsIcon,
   ConnectIcon,
@@ -695,14 +696,7 @@ export default function SettingsDrawer({
             onClick={() => setActiveTab('preferences')} 
             type="button"
           >
-            <svg className="settings-tab-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M6 5V20" stroke="currentColor" strokeWidth="2" strokeLinecap="round"></path>
-              <path d="M12 5V20" stroke="currentColor" strokeWidth="2" strokeLinecap="round"></path>
-              <path d="M18 5V20" stroke="currentColor" strokeWidth="2" strokeLinecap="round"></path>
-              <path d="M8.5 16C8.5 17.3807 7.38071 18.5 6 18.5C4.61929 18.5 3.5 17.3807 3.5 16C3.5 14.6193 4.61929 13.5 6 13.5C7.38071 13.5 8.5 14.6193 8.5 16Z" fill="currentColor"></path>
-              <path d="M14.5 9C14.5 10.3807 13.3807 11.5 12 11.5C10.6193 11.5 9.5 10.3807 9.5 9C9.5 7.61929 10.6193 6.5 12 6.5C13.3807 6.5 14.5 7.61929 14.5 9Z" fill="currentColor"></path>
-              <path d="M20.5 16C20.5 17.3807 19.3807 18.5 18 18.5C16.6193 18.5 15.5 17.3807 15.5 16C15.5 14.6193 16.6193 13.5 18 13.5C19.3807 13.5 20.5 14.6193 20.5 16Z" fill="currentColor"></path>
-            </svg>
+            <SettingsIcon className="settings-tab-icon" size={16} />
             <span className="settings-tab-label">Preferences</span>
           </button>
           

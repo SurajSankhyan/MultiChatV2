@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Sliders, MoreHorizontal, Trash2, MessageSquare, Globe, Lock, Volume2 } from 'lucide-react';
-import { TrashIcon, SpeakerIcon } from './CustomIcons';
+import { TrashIcon, SpeakerIcon, SettingsIcon } from './CustomIcons';
 import PlatformLogo from './PlatformLogo';
 import { Tooltip, TooltipTrigger, TooltipContent } from './ui/interfaces-tooltip';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -238,10 +238,9 @@ export default function ChatInput({
                 className="setting-btn capsule-setting-btn"
                 onClick={onToggleSettings}
                 disabled={isSending}
+                aria-label="Settings"
               >
-                <span className="bar bar1"></span>
-                <span className="bar bar2"></span>
-                <span className="bar bar1"></span>
+                <SettingsIcon size={17} />
               </button>
             </TooltipTrigger>
             <TooltipContent side="top">
