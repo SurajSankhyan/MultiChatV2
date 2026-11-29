@@ -13,7 +13,6 @@ import {
   Loader2,
   Clock,
   Eye,
-  Users,
   X,
   Compass,
   Star,
@@ -28,6 +27,20 @@ import {
   Gift,
   Crown
 } from 'lucide-react';
+import {
+  EarningIcon,
+  MembershipIcon,
+  TimeIcon,
+  EyeIcon,
+  EyeOffIcon,
+  LikeIcon,
+  NotesIcon,
+  ChatIcon,
+  AtSignIcon,
+  SidebarOpenedIcon,
+  SidebarClosedIcon,
+  ChattersIcon
+} from './CustomIcons';
 import ChatFeed, { checkIsMentioned, GLOBAL_AVATAR_CACHE } from './ChatFeed';
 import ChatInput from './ChatInput';
 import SpidermanPet from './SpidermanPet';
@@ -318,7 +331,7 @@ export const StreamUptimeBadge = React.memo(function StreamUptimeBadge({
 
   return (
     <div className="metric-pill-section" onClick={onClick}>
-      <Clock size={13} style={{ color: 'var(--text-muted)' }} />
+      <TimeIcon size={14} color="var(--text-muted)" />
       {uptimeDisplayMode === 'individual' && (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
           {Object.keys(uptimesByPlatform).length > 0 ? (
@@ -1362,6 +1375,41 @@ export default function ChatDashboard({
             return m;
           }));
           return;
+        }
+      }
+
+      // Deduplicate membership and gift events (prevent double membership gift cards)
+      if (msg && msg.platform === 'youtube' && (msg.eventType === 'subscription' || msg.eventType === 'membership' || msg.isGift || msg.eventDetails?.subType === 'gift_purchase')) {
+        const u = (msg.username || '').replace(/^@+/, '').trim().toLowerCase();
+        const d = (msg.displayName || '').replace(/^@+/, '').trim().toLowerCase();
+        const cId = (msg.channelId || msg.authorChannelId || '').trim().toLowerCase();
+        const subType = msg.eventDetails?.subType || msg.eventType;
+        const msgTime = Number(msg.rawTimestamp) || Date.now();
+
+        const isDuplicateGift = (messagesRef.current || []).some(m => {
+          if (m.platform !== 'youtube') return false;
+          if (m.id && msg.id && m.id === msg.id) return true;
+          const mTime = Number(m.rawTimestamp) || 0;
+          if (Math.abs(msgTime - mTime) > 15000) return false;
+
+          const mU = (m.username || '').replace(/^@+/, '').trim().toLowerCase();
+          const mD = (m.displayName || '').replace(/^@+/, '').trim().toLowerCase();
+          const mCId = (m.channelId || m.authorChannelId || '').trim().toLowerCase();
+          const sameUser = (cId && mCId && cId === mCId) || (u && mU && u === mU) || (d && mD && d === mD);
+          if (!sameUser) return false;
+
+          const mSubType = m.eventDetails?.subType || m.eventType;
+          if (subType === 'gift_purchase' && mSubType === 'gift_purchase') {
+            return true;
+          }
+          if (m.text && msg.text && m.text.trim().toLowerCase() === msg.text.trim().toLowerCase()) {
+            return true;
+          }
+          return false;
+        });
+
+        if (isDuplicateGift) {
+          return; // Ignore duplicate membership / gift event
         }
       }
 
@@ -3677,7 +3725,11 @@ export default function ChatDashboard({
                 className="header-sidebar-toggle-btn"
                 onClick={handleToggleSidebar}
               >
-                <PanelLeft size={18} />
+                {isSidebarHidden ? (
+                  <SidebarClosedIcon size={18} />
+                ) : (
+                  <SidebarOpenedIcon size={18} />
+                )}
               </button>
             </TooltipTrigger>
             <TooltipContent side="bottom" align="start">
@@ -3687,12 +3739,6 @@ export default function ChatDashboard({
           <a href="/" id="top-bar-container-project-name">
             ProChat
           </a>
-          <span className="focus-mode-badge">
-            <svg fill="none" height="48" viewBox="0 0 48 48" width="48" xmlns="http://www.w3.org/2000/svg" className="focus-mode-badge-sparkle" style={{ width: '12px', height: '12px' }}>
-              <path clipRule="evenodd" d="m0 24c15.2548 0 24-8.7452 24-24 0 15.2548 8.7452 24 24 24-15.2548 0-24 8.7452-24 24 0-15.2548-8.7452-24-24-24z" fill="#eab308" fillRule="evenodd"/>
-            </svg>
-            Pro
-          </span>
         </div>
 
         <div className="header-center">
@@ -3703,7 +3749,11 @@ export default function ChatDashboard({
                 style={{ cursor: 'pointer', userSelect: 'none' }}
               >
                 <div className="metric-pill-section" onClick={handleWatchersClick}>
-                  <Eye size={13} style={{ color: 'var(--text-muted)' }} />
+                  {viewerDisplayMode === 'hidden' ? (
+                    <EyeOffIcon size={14} color="var(--text-muted)" />
+                  ) : (
+                    <EyeIcon size={14} color="var(--text-muted)" />
+                  )}
                   {viewerDisplayMode === 'individual' && (
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                       {Object.keys(activeViewersByPlatform).length > 0 ? (
@@ -3740,7 +3790,7 @@ export default function ChatDashboard({
                   <>
                     <div className="metric-pill-divider" />
                     <div className="metric-pill-section" onClick={handleLikesClick}>
-                      <ThumbsUp size={13} style={{ color: 'var(--text-muted)' }} />
+                      <LikeIcon size={14} color="var(--text-muted)" />
                       {likesDisplayMode === 'individual' && (
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                           {Object.keys(activeLikesByPlatform).length > 0 ? (
@@ -3767,7 +3817,7 @@ export default function ChatDashboard({
                     </div>
                     <div className="metric-pill-divider" />
                     <div className="metric-pill-section" onClick={handleSuperchatClick}>
-                      <Gift size={13} style={{ color: 'var(--text-muted)' }} />
+                      <EarningIcon size={14} color="#eab308" currency={currencySymbol} />
                       {superchatDisplayMode === 'amount' && (
                         <span>{formatSuperchatAmount(liveSuperchatTotal)}</span>
                       )}
@@ -3777,7 +3827,7 @@ export default function ChatDashboard({
                     </div>
                     <div className="metric-pill-divider" />
                     <div className="metric-pill-section" onClick={handleMembershipClick}>
-                      <Crown size={13} style={{ color: 'var(--text-muted)' }} />
+                      <MembershipIcon size={14} color="#10b981" />
                       {membershipDisplayMode === 'count' && (
                         <span>{liveMembershipCount}</span>
                       )}
@@ -3841,12 +3891,12 @@ export default function ChatDashboard({
                   {hasYoutubeChannel && (
                     <>
                       <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '6px', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
-                        <Gift size={12} style={{ color: '#eab308' }} />
+                        <EarningIcon size={12} color="#eab308" currency={currencySymbol} />
                         <span style={{ fontWeight: 600 }}>Super Chats:</span>
                         <span>{formatSuperchatAmount(liveSuperchatTotal)} ({liveSuperchatCount} {liveSuperchatCount === 1 ? 'donation' : 'donations'})</span>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
-                        <Crown size={12} style={{ color: '#10b981' }} />
+                        <MembershipIcon size={12} color="#10b981" />
                         <span style={{ fontWeight: 600 }}>Memberships:</span>
                         <span>{liveMembershipCount} {liveMembershipCount === 1 ? 'member' : 'members'}</span>
                       </div>
@@ -3942,7 +3992,7 @@ export default function ChatDashboard({
                 onClick={handleToggleParticipants}
                 style={{ cursor: 'pointer' }}
               >
-                <Users size={20} className={showParticipants ? 'text-cyan-400' : ''} />
+                <ChattersIcon size={20} className={showParticipants ? 'text-cyan-400' : ''} />
               </div>
             </TooltipTrigger>
             <TooltipContent side="bottom" align="center">
@@ -4027,7 +4077,7 @@ export default function ChatDashboard({
                     color: activeTab === 'all' ? '#0c0c0e' : undefined
                   }}
                 >
-                  <MessageSquare size={20} color={activeTab === 'all' ? '#0c0c0e' : undefined} />
+                  <ChatIcon size={20} color={activeTab === 'all' ? '#0c0c0e' : undefined} />
                   <span className="sidebar-nav-label" style={{ color: activeTab === 'all' ? '#0c0c0e' : undefined }}>All Chat</span>
                 </button>
               </TooltipTrigger>
@@ -4044,7 +4094,7 @@ export default function ChatDashboard({
                     color: activeTab === 'events' ? '#0c0c0e' : undefined
                   }}
                 >
-                  <Compass size={20} color={activeTab === 'events' ? '#0c0c0e' : undefined} />
+                  <NotesIcon size={20} color={activeTab === 'events' ? '#0c0c0e' : undefined} />
                   {hasUnreadEvents && <span className="sidebar-item-badge-dot" />}
                   <span className="sidebar-nav-label" style={{ color: activeTab === 'events' ? '#0c0c0e' : undefined }}>Events</span>
                 </button>
@@ -4064,7 +4114,7 @@ export default function ChatDashboard({
                     color: activeTab === 'mentions' ? '#0c0c0e' : undefined
                   }}
                 >
-                  <AtSign size={20} color={activeTab === 'mentions' ? '#0c0c0e' : undefined} />
+                  <AtSignIcon size={20} color={activeTab === 'mentions' ? '#0c0c0e' : undefined} />
                   <span className="sidebar-nav-label" style={{ color: activeTab === 'mentions' ? '#0c0c0e' : undefined }}>Mentions</span>
                 </button>
               </TooltipTrigger>

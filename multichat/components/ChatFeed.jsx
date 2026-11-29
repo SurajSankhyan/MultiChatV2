@@ -10,6 +10,17 @@ import { requestKickAvatar } from '../utils/kickAvatarResolver';
 import CustomTipModal from './CustomTipModal';
 import AvatarModal from './AvatarModal';
 import { ttsManager } from '../utils/ttsEngine';
+import {
+  OverlayIcon,
+  CashIcon,
+  UserIcon,
+  RedirectIcon,
+  TimeIcon,
+  EyeOffIcon,
+  EyeIcon,
+  YoutubeModeratorIcon,
+  TrashIcon
+} from './CustomIcons';
 
 const appStartTime = Date.now();
 export const GLOBAL_AVATAR_CACHE = new Map();
@@ -383,7 +394,7 @@ const ChatMessageRow = React.memo(({
                   if (onHighlightMessage) onHighlightMessage(msg);
                 }}
               >
-                <Tv size={15} />
+                <OverlayIcon size={15} />
               </button>
             </TooltipTrigger>
             <TooltipContent side="top" align="center">
@@ -494,7 +505,7 @@ const ChatMessageRow = React.memo(({
                             if (onHighlightMessage) onHighlightMessage(msg);
                           }}
                         >
-                          <Tv size={15} />
+                          <OverlayIcon size={15} />
                         </button>
                       </TooltipTrigger>
                       <TooltipContent side="top" align="center">
@@ -547,7 +558,7 @@ const ChatMessageRow = React.memo(({
           )}
         </div>
       );
-    } else if (msg.platform === 'youtube' && msg.eventType === 'subscription') {
+    } else if (msg.platform === 'youtube' && (msg.eventType === 'subscription' || msg.eventType === 'membership')) {
       const headerBg = msg.eventDetails?.headerBg || '#0f9d58';
       const bodyBg = msg.eventDetails?.bodyBg || '#0b8043';
       const authorTextColor = msg.eventDetails?.authorTextColor || '#ffffff';
@@ -574,7 +585,7 @@ const ChatMessageRow = React.memo(({
               'View profile picture',
               `avatar-${msg.id}`
             )}
-            <div className="membership-meta">
+            <div className="membership-meta" style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
                 {renderUsernameWithTooltip(msg, '', { color: '#ffffff', fontWeight: 700 })}
                 {msg.badges && msg.badges.map(badge => {
@@ -594,20 +605,78 @@ const ChatMessageRow = React.memo(({
                   return null;
                 })}
               </div>
-              <span className="membership-tier" style={{ fontSize: '13px', fontWeight: 600, color: 'rgba(255, 255, 255, 0.95)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                {(msg.eventDetails?.subType === 'gift_purchase' || msg.eventDetails?.subType === 'gift_redemption' || msg.eventDetails?.isGift || (msg.text && msg.text.toLowerCase().includes('gift'))) ? (
+
+              {/* 1. Milestone Celebration (e.g. "Member for 21 months" + "Bunny Squad") */}
+              {(msg.eventDetails?.subType === 'milestone' || msg.eventDetails?.milestoneText || msg.eventDetails?.months) ? (
+                <>
+                  <div 
+                    className="membership-milestone-text" 
+                    style={{ 
+                      fontSize: '14px', 
+                      fontWeight: 700, 
+                      color: '#ffffff', 
+                      lineHeight: '1.25' 
+                    }}
+                  >
+                    {msg.eventDetails?.milestoneText || (msg.eventDetails?.months ? `Member for ${msg.eventDetails.months}` : 'Member Milestone')}
+                  </div>
+                  {msg.eventDetails?.tier && msg.eventDetails.tier !== msg.eventDetails?.milestoneText && msg.eventDetails.tier !== 'Member' && (
+                    <div 
+                      className="membership-tier-subtext" 
+                      style={{ 
+                        fontSize: '12px', 
+                        fontWeight: 500, 
+                        color: 'rgba(255, 255, 255, 0.85)', 
+                        lineHeight: '1.2' 
+                      }}
+                    >
+                      {msg.eventDetails.tier}
+                    </div>
+                  )}
+                </>
+              ) : (msg.eventDetails?.subType === 'gift_purchase' || msg.eventDetails?.subType === 'gift_redemption' || msg.eventDetails?.isGift || (msg.text && msg.text.toLowerCase().includes('gift'))) ? (
+                /* 2. Gift Announcement */
+                <span className="membership-tier" style={{ fontSize: '13px', fontWeight: 600, color: 'rgba(255, 255, 255, 0.95)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                   <span style={{ fontSize: '14px' }}>🎁</span>
-                ) : (msg.eventDetails?.subType === 'milestone' || msg.eventDetails?.months) ? (
-                  <span style={{ fontSize: '14px' }}>⭐</span>
-                ) : (
-                  <span style={{ fontSize: '14px' }}>🎉</span>
-                )}
-                {msg.eventDetails?.subType === 'gift_purchase' && msg.eventDetails?.giftCount ? (
-                  `${msg.eventDetails.giftCount} Membership ${msg.eventDetails.giftCount === 1 ? 'Gift' : 'Gifts'}`
-                ) : (
-                  msg.eventDetails?.milestoneText || msg.eventDetails?.tier || msg.text || 'Member'
-                )}
-              </span>
+                  {msg.eventDetails?.subType === 'gift_purchase' && msg.eventDetails?.giftCount ? (
+                    `${msg.eventDetails.giftCount} Membership ${msg.eventDetails.giftCount === 1 ? 'Gift' : 'Gifts'}`
+                  ) : (
+                    msg.eventDetails?.tier || msg.text || 'Membership Gift'
+                  )}
+                </span>
+              ) : (
+                /* 3. New Member */
+                <>
+                  <div 
+                    className="membership-milestone-text" 
+                    style={{ 
+                      fontSize: '13px', 
+                      fontWeight: 600, 
+                      color: 'rgba(255, 255, 255, 0.95)', 
+                      display: 'inline-flex', 
+                      alignItems: 'center', 
+                      gap: '4px',
+                      lineHeight: '1.25'
+                    }}
+                  >
+                    <span style={{ fontSize: '14px' }}>🎉</span>
+                    {msg.eventDetails?.tier ? `Welcome to ${msg.eventDetails.tier}!` : (msg.text || 'New Member')}
+                  </div>
+                  {msg.eventDetails?.tier && !msg.text?.includes(msg.eventDetails.tier) && (
+                    <div 
+                      className="membership-tier-subtext" 
+                      style={{ 
+                        fontSize: '12px', 
+                        fontWeight: 500, 
+                        color: 'rgba(255, 255, 255, 0.85)', 
+                        lineHeight: '1.2' 
+                      }}
+                    >
+                      {msg.eventDetails.tier}
+                    </div>
+                  )}
+                </>
+              )}
             </div>
             <div className="membership-actions" style={{ display: 'flex', alignItems: 'center', gap: '8px', position: 'relative', marginLeft: 'auto' }} onClick={(e) => e.stopPropagation()}>
               {settings.showIcons && (
@@ -638,7 +707,7 @@ const ChatMessageRow = React.memo(({
                       if (onHighlightMessage) onHighlightMessage(msg);
                     }}
                   >
-                    <Tv size={15} />
+                    <OverlayIcon size={15} />
                   </button>
                 </TooltipTrigger>
                 <TooltipContent side="top" align="center">
@@ -666,7 +735,9 @@ const ChatMessageRow = React.memo(({
                     onClick={(e) => {
                       e.stopPropagation();
                       const spokenText = msg.eventDetails?.subType === 'milestone' 
-                        ? `${msg.displayName} - ${msg.eventDetails?.milestoneText || 'Membership milestone'}: ${msg.eventDetails?.userMessage || msg.text || ''}`
+                        ? (msg.eventDetails?.userMessage 
+                            ? `${msg.displayName} celebrated ${msg.eventDetails?.milestoneText || 'membership'}: ${msg.eventDetails.userMessage}`
+                            : `${msg.displayName} - ${msg.eventDetails?.milestoneText || 'Membership milestone'}${msg.eventDetails?.tier && msg.eventDetails.tier !== 'Member' ? `, ${msg.eventDetails.tier}` : ''}`)
                         : `${msg.displayName} joined. ${msg.eventDetails?.tier || ''}`;
                       handleSpeakSuperchat({
                         ...msg,
@@ -1203,7 +1274,7 @@ const ChatMessageRow = React.memo(({
                     if (onHighlightMessage) onHighlightMessage(msg);
                   }}
                 >
-                  <Tv size={15} />
+                  <OverlayIcon size={15} />
                 </button>
               </TooltipTrigger>
               <TooltipContent side="top" align="center">
@@ -2948,7 +3019,7 @@ export default function ChatFeed({
                 setMenuPos(null);
               }}
             >
-              <Tv size={13} style={{ marginRight: '8px', opacity: 0.8, color: '#38bdf8' }} />
+              <OverlayIcon size={14} color="#38bdf8" style={{ marginRight: '8px', opacity: 0.8 }} />
               <span>{activeHighlightId === menuPos.msg?.id ? 'Hide from Stream Overlay (ESC)' : 'Show on Stream Overlay'}</span>
             </button>
 
@@ -2962,7 +3033,7 @@ export default function ChatFeed({
                 setMenuPos(null);
               }}
             >
-              <span style={{ marginRight: '8px', fontSize: '13px' }}>💸</span>
+              <CashIcon size={16} style={{ marginRight: '8px' }} />
               <span>Feature with Custom Tip (₹)</span>
             </button>
 
@@ -2978,7 +3049,7 @@ export default function ChatFeed({
               setMenuPos(null);
             }}
           >
-            <User size={13} style={{ marginRight: '8px', opacity: 0.8 }} />
+            <UserIcon size={14} style={{ marginRight: '8px', opacity: 0.8 }} />
             Chatter Info
           </button>
 
@@ -2999,7 +3070,7 @@ export default function ChatFeed({
               setMenuPos(null);
             }}
           >
-            <ExternalLink size={13} style={{ marginRight: '8px', opacity: 0.8 }} />
+            <RedirectIcon size={14} style={{ marginRight: '8px', opacity: 0.8 }} />
             Go to channel
           </button>
 
@@ -3012,7 +3083,7 @@ export default function ChatFeed({
               setActiveMenuId(null);
             }}
           >
-            <Clock size={13} style={{ marginRight: '8px', opacity: 0.8 }} />
+            <TimeIcon size={14} style={{ marginRight: '8px', opacity: 0.8 }} />
             Put user in timeout
           </button>
 
@@ -3033,7 +3104,7 @@ export default function ChatFeed({
                     setMenuPos(null);
                   }}
                 >
-                  <ShieldCheck size={13} style={{ marginRight: '8px', opacity: 0.8, color: '#10b981' }} />
+                  <EyeIcon size={14} style={{ marginRight: '8px', opacity: 0.8, color: '#10b981' }} />
                   <span>Unhide user on this channel</span>
                 </button>
               );
@@ -3049,7 +3120,7 @@ export default function ChatFeed({
                   setMenuPos(null);
                 }}
               >
-                <ShieldAlert size={13} style={{ marginRight: '8px', opacity: 0.8 }} />
+                <EyeOffIcon size={14} style={{ marginRight: '8px', opacity: 0.8 }} />
                 <span>Hide user on this channel</span>
               </button>
             );
@@ -3068,12 +3139,12 @@ export default function ChatFeed({
             >
               {menuPos.msg.badges && Array.isArray(menuPos.msg.badges) && menuPos.msg.badges.includes('moderator') ? (
                 <>
-                  <ShieldOff size={13} style={{ marginRight: '8px', opacity: 0.8, color: '#ef4444' }} />
+                  <YoutubeModeratorIcon size={14} color="#ef4444" style={{ marginRight: '8px', opacity: 0.8 }} />
                   <span>Remove as moderator</span>
                 </>
               ) : (
                 <>
-                  <ShieldCheck size={13} style={{ marginRight: '8px', opacity: 0.8, color: '#10b981' }} />
+                  <YoutubeModeratorIcon size={14} color="#5e84f1" style={{ marginRight: '8px', opacity: 0.8 }} />
                   <span>Add as moderator</span>
                 </>
               )}
@@ -3091,7 +3162,7 @@ export default function ChatFeed({
               setMenuPos(null);
             }}
           >
-            <Trash2 size={13} style={{ marginRight: '8px', opacity: 0.8 }} />
+            <TrashIcon size={14} style={{ marginRight: '8px', opacity: 0.8 }} />
             Remove message
           </button>
         </div>

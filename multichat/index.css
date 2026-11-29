@@ -1704,6 +1704,18 @@ body {
   flex-direction: column;
   gap: 2px;
 }
+.membership-milestone-text {
+  font-size: 14px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.25;
+}
+.membership-tier-subtext {
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.85);
+  line-height: 1.2;
+}
 .membership-tier {
   font-size: 12px;
   opacity: 0.95;
@@ -2313,19 +2325,17 @@ body {
   flex-shrink: 0;
   justify-content: center;
   align-items: center;
-  width: 2.2em;
-  height: 2.2em;
   margin-right: 0;
-  padding: 0.4em;
+  padding: 4px;
   transition: all var(--transition-fast);
   display: flex;
   color: var(--text-muted);
-  background: var(--bg-panel-solid);
-  border: 1px solid var(--border-color);
+  background: transparent;
+  border: none;
 }
 
 #chatter-list-button:hover {
-  background-color: var(--bg-panel);
+  background: transparent;
   color: #fff;
 }
 
@@ -5110,30 +5120,6 @@ input[type="range"]::-moz-range-thumb:hover {
 }
 
 /* Header styles */
-.focus-mode-badge {
-  background: rgba(234, 179, 8, 0.06);
-  border: 1px solid rgba(234, 179, 8, 0.2);
-  color: #eab308;
-  padding: 4px 10px;
-  border-radius: 9999px;
-  font-size: 11px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  user-select: none;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  margin-left: 8px;
-}
-
-.focus-mode-badge-sparkle {
-  width: 12px;
-  height: 12px;
-  display: inline-block;
-  filter: drop-shadow(0 0 4px #eab308);
-}
-
 .combined-metrics-pill {
   display: flex;
   align-items: center;
@@ -6575,10 +6561,11 @@ input[type="range"]::-moz-range-thumb:hover {
   }
 
   #chatter-list-button {
-    width: 36px !important;
-    height: 36px !important;
+    width: auto !important;
+    height: auto !important;
     padding: 0 !important;
-    border-radius: 8px !important;
+    background: transparent !important;
+    border: none !important;
   }
 
   .burger {
@@ -7216,10 +7203,6 @@ input[type="range"]::-moz-range-thumb:hover {
 
 /* Extra Compact Screens (< 480px) */
 @media (max-width: 480px) {
-  .focus-mode-badge {
-    display: none !important;
-  }
-
   .BugButton {
     display: none !important;
   }

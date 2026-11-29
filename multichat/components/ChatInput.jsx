@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Sliders, MoreHorizontal, Trash2, MessageSquare, Globe, Lock, Volume2 } from 'lucide-react';
+import { TrashIcon, SpeakerIcon } from './CustomIcons';
 import PlatformLogo from './PlatformLogo';
 import { Tooltip, TooltipTrigger, TooltipContent } from './ui/interfaces-tooltip';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -459,7 +460,7 @@ export default function ChatInput({
                     onChangeTts(!enableTts);
                   }}
                 >
-                  <Volume2 size={13} style={{ marginRight: '8px', opacity: 0.9 }} />
+                  <SpeakerIcon size={14} style={{ marginRight: '8px', opacity: 0.9 }} />
                   <span>TTS Auto-Read</span>
                   <div className={`check ${enableTts ? 'checked' : ''}`}>
                     <svg width="18px" height="18px" viewBox="0 0 18 18">
@@ -477,7 +478,7 @@ export default function ChatInput({
                     setIsActionsOpen(false);
                   }}
                 >
-                  <Trash2 size={13} style={{ marginRight: '8px', opacity: 0.8 }} />
+                  <TrashIcon size={14} style={{ marginRight: '8px', opacity: 0.8 }} />
                   Clear Chat
                 </button>
               </motion.div>

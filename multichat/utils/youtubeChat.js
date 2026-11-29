@@ -1752,23 +1752,24 @@ export class YoutubeChatClient {
                        action.item ||
                        (action.liveChatModerationMessageRenderer ? action : null);
 
-            // 2. Process ticker Super Chat / Super Sticker / Gift item
-            if (!item && action.addLiveChatTickerItemAction?.item) {
+            // 2. Process ticker Super Chat / Super Sticker / Gift item for top donor recording only.
+            // Never emit as a separate chat message to prevent duplicating addChatItemAction.
+            if (action.addLiveChatTickerItemAction?.item) {
               const tickerItem = action.addLiveChatTickerItemAction.item;
-              const tickerRenderer = tickerItem.liveChatTickerPaidMessageItemRenderer ||
-                                     tickerItem.liveChatTickerPaidStickerItemRenderer ||
-                                     tickerItem.liveChatTickerSponsorItemRenderer ||
-                                     tickerItem.liveChatTickerPaidGiftItemRenderer ||
-                                     tickerItem.liveChatTickerJewelsGiftItemRenderer ||
-                                     tickerItem.elementRenderer ||
-                                     Object.values(tickerItem)[0];
-              if (tickerRenderer?.showItemEndpoint?.showLiveChatItemEndpoint?.renderer) {
-                item = tickerRenderer.showItemEndpoint.showLiveChatItemEndpoint.renderer;
-              } else if (tickerRenderer?.showItemEndpoint?.showLiveChatActionPanelEndpoint?.panel?.liveChatActionPanelRenderer?.contents) {
-                item = tickerRenderer.showItemEndpoint.showLiveChatActionPanelEndpoint.panel.liveChatActionPanelRenderer.contents;
-              } else if (tickerRenderer) {
-                item = tickerRenderer;
+              const tr = tickerItem.liveChatTickerPaidMessageItemRenderer ||
+                         tickerItem.liveChatTickerPaidStickerItemRenderer ||
+                         tickerItem.liveChatTickerSponsorItemRenderer ||
+                         tickerItem.liveChatTickerPaidGiftItemRenderer;
+              if (tr && poll.recordDonation) {
+                const userKey = tr.authorName?.simpleText || tr.authorExternalChannelId;
+                const amtStr = tr.amount?.simpleText || tr.purchaseAmountText?.simpleText || '';
+                const amt = parseFloat(String(amtStr).replace(/[^\d.]/g, ''));
+                if (userKey && !isNaN(amt) && amt > 0) {
+                  poll.recordDonation(userKey, amt);
+                  if (tr.authorExternalChannelId) poll.recordDonation(tr.authorExternalChannelId, amt);
+                }
               }
+              return;
             }
 
             // 3. Process live banner
@@ -1803,6 +1804,8 @@ export class YoutubeChatClient {
               const renderer = item.liveChatTextMessageRenderer || 
                               item.liveChatPaidMessageRenderer || 
                               item.liveChatMembershipItemRenderer ||
+                              item.liveChatSponsorshipsItemRenderer ||
+                              item.liveChatMemberItemRenderer ||
                               item.liveChatPaidStickerRenderer ||
                               item.liveChatGiftMembershipReceivedRenderer ||
                               item.liveChatMembershipGiftRedeemedRenderer ||
@@ -1822,9 +1825,13 @@ export class YoutubeChatClient {
                                 ? item[Object.keys(item).find(k => /gift|jewel|virtualitem/i.test(k) && !/membership|sponsorship/i.test(k))] 
                                 : null) ||
                               (item.id ? item : null);
-              if (renderer && renderer.id) {
-                if (poll.seenIds.has(renderer.id)) return;
-                poll.seenIds.add(renderer.id);
+              const msgDedupId = (renderer && renderer.id) || 
+                                 (item && item.id) || 
+                                 renderer?.header?.liveChatSponsorshipsHeaderRenderer?.id ||
+                                 (renderer?.timestampUsec && `${renderer.authorExternalChannelId || ''}_${renderer.timestampUsec}`);
+              if (msgDedupId) {
+                if (poll.seenIds.has(msgDedupId)) return;
+                poll.seenIds.add(msgDedupId);
                 // Cap seenIds to prevent memory leaks
                 if (poll.seenIds.size > 500) {
                   const iter = poll.seenIds.values();
@@ -2116,29 +2123,9 @@ export class YoutubeChatClient {
       let item = passedItem || action.addChatItemAction?.item;
       let tickerRenderer = null;
       
+      // If this is purely a ticker action, skip emitting as chat message (already added via addChatItemAction)
       if (!item && action.addLiveChatTickerItemAction?.item) {
-        const tickerItem = action.addLiveChatTickerItemAction.item;
-        tickerRenderer = tickerItem.liveChatTickerPaidMessageItemRenderer ||
-                         tickerItem.liveChatTickerPaidStickerItemRenderer ||
-                         tickerItem.liveChatTickerSponsorItemRenderer ||
-                         tickerItem.liveChatTickerPaidGiftItemRenderer ||
-                         tickerItem.liveChatTickerJewelsGiftItemRenderer ||
-                         Object.values(tickerItem)[0];
-        if (tickerRenderer?.showItemEndpoint?.showLiveChatItemEndpoint?.renderer) {
-          item = tickerRenderer.showItemEndpoint.showLiveChatItemEndpoint.renderer;
-        } else if (tickerRenderer?.showItemEndpoint?.showLiveChatActionPanelEndpoint?.panel?.liveChatActionPanelRenderer?.contents) {
-          item = tickerRenderer.showItemEndpoint.showLiveChatActionPanelEndpoint.panel.liveChatActionPanelRenderer.contents;
-        } else if (tickerRenderer) {
-          item = tickerRenderer;
-        }
-      } else if (action.addLiveChatTickerItemAction?.item) {
-        const tickerItem = action.addLiveChatTickerItemAction.item;
-        tickerRenderer = tickerItem.liveChatTickerPaidMessageItemRenderer ||
-                         tickerItem.liveChatTickerPaidStickerItemRenderer ||
-                         tickerItem.liveChatTickerSponsorItemRenderer ||
-                         tickerItem.liveChatTickerPaidGiftItemRenderer ||
-                         tickerItem.liveChatTickerJewelsGiftItemRenderer ||
-                         Object.values(tickerItem)[0];
+        return;
       }
 
       if (!item && action.addBannerRenderer?.bannerRenderer?.liveChatBannerRenderer?.contents) {
@@ -2188,61 +2175,110 @@ export class YoutubeChatClient {
           authorTextColor: this.convertYoutubeColor(renderer.authorNameTextColor) || '#ffffff',
           contentTextColor: this.convertYoutubeColor(renderer.contentTextColor) || '#ffffff'
         };
-      } else if (item.liveChatMembershipItemRenderer) {
-        renderer = item.liveChatMembershipItemRenderer;
+      } else if (item.liveChatMembershipItemRenderer || item.liveChatSponsorshipsItemRenderer || item.liveChatMemberItemRenderer) {
+        renderer = item.liveChatMembershipItemRenderer || item.liveChatSponsorshipsItemRenderer || item.liveChatMemberItemRenderer;
         isSystemEvent = true;
         eventType = 'subscription';
         
-        let headerText = '';
-        if (renderer.headerText?.runs) {
-          renderer.headerText.runs.forEach(run => { headerText += run.text || ''; });
-        } else if (renderer.headerText?.simpleText) {
-          headerText = renderer.headerText.simpleText;
-        }
-
-        let subtextText = '';
-        if (renderer.headerSubtext) {
-          if (renderer.headerSubtext.simpleText) {
-            subtextText = renderer.headerSubtext.simpleText;
-          } else if (renderer.headerSubtext.runs) {
-            renderer.headerSubtext.runs.forEach(run => { subtextText += run.text || ''; });
+        const extractTextNode = (node) => {
+          if (!node) return '';
+          if (typeof node === 'string') return node.trim();
+          if (typeof node.text === 'string') return node.text.trim();
+          if (typeof node.simpleText === 'string') return node.simpleText.trim();
+          if (Array.isArray(node)) {
+            return node.map(r => r?.text || (typeof r === 'string' ? r : '')).join('').trim();
           }
+          if (Array.isArray(node.runs)) {
+            return node.runs.map(r => r?.text || (typeof r === 'string' ? r : '')).join('').trim();
+          }
+          if (typeof node.content === 'string') return node.content.trim();
+          if (typeof node.toString === 'function' && node.toString() !== '[object Object]') {
+            const str = node.toString().trim();
+            if (str) return str;
+          }
+          return '';
+        };
+
+        const primaryText = extractTextNode(renderer.headerPrimaryText) || 
+                            extractTextNode(renderer.header_primary_text) || 
+                            extractTextNode(renderer.primaryText) || 
+                            extractTextNode(renderer.primary_text) || 
+                            extractTextNode(renderer.headerText) || 
+                            extractTextNode(renderer.header_text) || 
+                            extractTextNode(renderer.header?.liveChatSponsorshipsHeaderRenderer?.primaryText) ||
+                            extractTextNode(renderer.header?.primaryText) ||
+                            extractTextNode(item.headerPrimaryText) ||
+                            extractTextNode(item.header_primary_text) || '';
+
+        const subtextText = extractTextNode(renderer.headerSubtext) || 
+                            extractTextNode(renderer.header_subtext) || 
+                            extractTextNode(renderer.subtext) || 
+                            extractTextNode(renderer.header?.liveChatSponsorshipsHeaderRenderer?.subtext) ||
+                            extractTextNode(renderer.header?.subtext) ||
+                            extractTextNode(item.headerSubtext) ||
+                            extractTextNode(item.header_subtext) || '';
+
+        // Extract any user custom message attached to the milestone celebration
+        let userCustomMessage = extractTextNode(renderer.message);
+
+        // Check if this is a renewal milestone celebration (e.g. "Member for 21 months") or a new member
+        const combinedHeader = `${primaryText} ${subtextText}`.trim();
+        const durationRegex = /(?:Member (?:for|since)\s+)?([0-9]+\s*(?:months?|years?|days?|weeks?))/i;
+        const monthMatch = primaryText.match(durationRegex) ||
+                           subtextText.match(durationRegex) ||
+                           combinedHeader.match(durationRegex);
+
+        const hasDurationKeywords = /(?:months?|years?|weeks?)/i.test(primaryText) || /(?:months?|years?|weeks?)/i.test(subtextText);
+        const isMilestone = !!monthMatch || 
+                            /Member (?:for|since)/i.test(combinedHeader) || 
+                            (hasDurationKeywords && !/Welcome|Joined|New/i.test(combinedHeader)) ||
+                            (!!userCustomMessage && !/Welcome to/i.test(combinedHeader));
+
+        let milestoneDisplay = null;
+        let tierDisplay = null;
+        let durationStr = monthMatch ? monthMatch[1] : null;
+
+        if (isMilestone) {
+          if (/Member (?:for|since)/i.test(primaryText) || /(?:months?|years?|weeks?)/i.test(primaryText)) {
+            milestoneDisplay = (/Member (?:for|since)/i.test(primaryText))
+              ? primaryText
+              : (durationStr ? `Member for ${durationStr}` : primaryText);
+            tierDisplay = subtextText || '';
+          } else if (/Member (?:for|since)/i.test(subtextText) || /(?:months?|years?|weeks?)/i.test(subtextText)) {
+            milestoneDisplay = (/Member (?:for|since)/i.test(subtextText))
+              ? subtextText
+              : (durationStr ? `Member for ${durationStr}` : subtextText);
+            tierDisplay = primaryText || '';
+          } else {
+            milestoneDisplay = durationStr ? `Member for ${durationStr}` : (primaryText || 'Member milestone');
+            tierDisplay = subtextText || '';
+          }
+        } else {
+          // New member joining
+          tierDisplay = subtextText || primaryText.replace(/^Welcome to\s+/i, '').replace(/!+$/, '') || 'Member';
         }
 
-        // Check if this is a renewal milestone (e.g. "Member for 5 months") or a new member
-        const combinedHeader = `${headerText} ${subtextText}`.trim();
-        const monthMatch = combinedHeader.match(/Member (?:for|since)\s+([0-9]+\s*(?:months?|years?|days?|weeks?))/i) ||
-                           subtextText.match(/([0-9]+\s*(?:months?|years?|days?|weeks?))/i) ||
-                           combinedHeader.match(/([0-9]+\s*(?:months?|years?|days?|weeks?))/i);
-        // Detect milestone: duration found, or "Member for/since" phrasing, or has a custom user message (only milestones have user messages),
-        // or subtext contains duration keywords (standalone "2 months" etc)
-        const hasDurationKeywords = /(?:months?|years?|weeks?)/i.test(subtextText) || /(?:months?|years?|weeks?)/i.test(headerText);
-        const isMilestone = !!monthMatch || /Member (?:for|since)/i.test(combinedHeader) || (!!renderer.message && !/Welcome to/i.test(combinedHeader)) || (hasDurationKeywords && !/Welcome|Joined|New/i.test(combinedHeader));
-        const durationText = monthMatch ? monthMatch[1] : (subtextText || '');
-
-        let userCustomMessage = '';
-        if (renderer.message?.runs) {
-          renderer.message.runs.forEach(r => { userCustomMessage += r.text || ''; });
-        } else if (renderer.message?.simpleText) {
-          userCustomMessage = renderer.message.simpleText;
+        // If tierDisplay is identical to milestoneDisplay, clear tierDisplay so it doesn't repeat
+        if (tierDisplay && milestoneDisplay && tierDisplay.toLowerCase().trim() === milestoneDisplay.toLowerCase().trim()) {
+          tierDisplay = '';
         }
 
         eventDetails = {
           subType: isMilestone ? 'milestone' : 'new_member',
-          months: monthMatch ? monthMatch[1] : null,
-          tier: isMilestone ? (durationText ? `Member for ${durationText}` : (subtextText || 'Member')) : (subtextText || headerText || 'Member'),
-          milestoneText: isMilestone ? (combinedHeader.includes('Member for') || combinedHeader.includes('Member since') ? combinedHeader : `Member for ${durationText}`) : null,
+          months: durationStr || (monthMatch ? monthMatch[1] : null),
+          tier: tierDisplay || 'Member',
+          milestoneText: isMilestone ? milestoneDisplay : null,
           hasUserMessage: !!userCustomMessage,
-          userMessage: userCustomMessage,
+          userMessage: userCustomMessage || '',
           headerBg: this.convertYoutubeColor(renderer.headerBackgroundColor) || '#0f9d58',
           bodyBg: this.convertYoutubeColor(renderer.bodyBackgroundColor) || '#0b8043',
           authorTextColor: this.convertYoutubeColor(renderer.authorNameTextColor) || '#ffffff'
         };
 
         if (isMilestone) {
-          text = userCustomMessage || eventDetails.milestoneText || 'Membership Milestone!';
+          text = userCustomMessage || milestoneDisplay || 'Membership Milestone!';
         } else {
-          text = headerText || subtextText || 'Joined Channel Membership!';
+          text = primaryText || subtextText || 'Joined Channel Membership!';
         }
       } else if (item.liveChatPaidStickerRenderer) {
         renderer = item.liveChatPaidStickerRenderer;
@@ -2289,35 +2325,32 @@ export class YoutubeChatClient {
         }
       } else if (item.liveChatGiftMembershipReceivedRenderer) {
         renderer = item.liveChatGiftMembershipReceivedRenderer;
-        isSystemEvent = true;
-        eventType = 'subscription';
+        isSystemEvent = false;
+        eventType = 'text';
         
-        let headerText = '';
-        if (renderer.giftHeader && renderer.giftHeader.runs) {
-          renderer.giftHeader.runs.forEach(run => { headerText += run.text || ''; });
+        let messageText = '';
+        if (renderer.message?.runs) {
+          renderer.message.runs.forEach(r => { messageText += r.text || ''; });
+        } else if (renderer.message?.simpleText) {
+          messageText = renderer.message.simpleText;
+        } else if (renderer.giftHeader?.runs) {
+          renderer.giftHeader.runs.forEach(r => { messageText += r.text || ''; });
         } else if (renderer.giftHeader?.simpleText) {
-          headerText = renderer.giftHeader.simpleText;
+          messageText = renderer.giftHeader.simpleText;
         }
 
-        let giftCount = 1;
-        const countMatch = headerText.match(/(\d+)/);
-        if (countMatch && countMatch[1]) {
-          giftCount = parseInt(countMatch[1], 10) || 1;
-        }
-
-        const giftTierText = giftCount > 1 ? `${giftCount} Membership Gifts` : 'Membership Gift';
-        text = headerText || (giftCount > 1 ? `Gifted ${giftCount} memberships!` : 'Gifted memberships!');
+        text = messageText || 'Was gifted a membership!';
         parts.push({
           type: 'text',
           content: text
         });
         
         eventDetails = {
-          subType: 'gift_purchase',
+          subType: 'gift_redemption',
           isGift: true,
-          giftCount: giftCount,
-          tier: giftTierText,
-          milestoneText: `Gifted ${giftTierText}`,
+          giftGiver: renderer.giftChannelName || null,
+          associatedGiftingId: renderer.associatedMembershipGiftingMessageId || null,
+          tier: 'Membership Gift',
           headerBg: '#0f9d58',
           bodyBg: '#0b8043',
           authorTextColor: '#ffffff'

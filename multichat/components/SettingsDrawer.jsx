@@ -4,6 +4,15 @@ import { AnimatePresence, motion } from 'framer-motion';
 import PlatformLogo from './PlatformLogo';
 import AnimatedDropdown from './ui/animated-dropdown';
 import PairingCodeModal from './PairingCodeModal';
+import {
+  AppearanceIcon,
+  ModerationIcon,
+  ChannelsIcon,
+  ConnectIcon,
+  OverlayV2Icon,
+  CrownIcon,
+  UserIcon
+} from './CustomIcons';
 
 const TelevisionIcon = ({ size = 16, className, style }) => (
   <svg 
@@ -677,9 +686,7 @@ export default function SettingsDrawer({
             onClick={() => setActiveTab('appearance')} 
             type="button"
           >
-            <svg className="settings-tab-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M8,0 C12.4183,0 16,3.58172 16,8 C16,8.15958 15.9953,8.31807 15.9861,8.47533 C15.9328,9.38596 15.1095,10.0039 14.1974,10.0039 L11.0106,10.0039 C9.22875,10.0039 8.33642,12.1582 9.59635,13.4181 C10.4823,14.304 10.198,15.7959 8.95388,15.9437 C8.6411,15.9809 8.32278,16 8,16 C3.58172,16 0,12.4183 0,8 C0,3.58172 3.58172,0 8,0 Z M8,2 C4.68629,2 2,4.68629 2,8 C2,11.1538 4.4333,13.7393 7.52492,13.9815 C6.059,11.4506 7.82321,8.00391 11.0106,8.00391 L14,8.00391 C14,4.68629 11.3137,2 8,2 Z M5,8 C5.55228,8 6,8.44771 6,9 C6,9.55228 5.55228,10 5,10 C4.44772,10 4,9.55228 4,9 C4,8.44771 4.44772,8 5,8 Z M6,5 C6.55228,5 7,5.44772 7,6 C7,6.55228 6.55228,7 6,7 C5.44772,7 5,6.55228 5,6 C5,5.44772 5.44772,5 6,5 Z M9,4 C9.55228,4 10,4.44772 10,5 C10,5.55228 9.55228,6 9,6 C8.44771,6 8,5.55228 8,5 C8,4.44772 8.44771,4 9,4 Z"></path>
-            </svg>
+            <AppearanceIcon className="settings-tab-icon" size={16} />
             <span className="settings-tab-label">Appearance</span>
           </button>
           
@@ -704,9 +711,7 @@ export default function SettingsDrawer({
             onClick={() => setActiveTab('moderation')} 
             type="button"
           >
-            <svg className="settings-tab-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M11.2978,2.19533 C11.6939125,2.0467725 12.1254734,2.02820281 12.530448,2.13962094 L12.7022,2.19533 L19.7022,4.82033 C20.4308533,5.09354467 20.9298818,5.76181693 20.9931804,6.52752646 L21,6.69299 L21,12.0557 C21,15.3644353 19.185628,18.397435 16.2910032,19.9669788 L16.0249,20.1056 L12.6708,21.7826 C12.2954222,21.9703333 11.8610222,21.9911926 11.4725284,21.8451778 L11.3292,21.7826 L7.97508,20.1056 C5.01569824,18.6258412 3.11426678,15.6466349 3.00497789,12.3557015 L3,12.0557 L3,6.69299 C3,5.91487933 3.45049511,5.21294733 4.14521784,4.88481434 L4.29775,4.82033 L11.2978,2.19533 Z M12,4.06799 L5,6.69299 L5,12.0557 C5,14.61872 6.39981647,16.9691539 8.63528667,18.1940401 L8.8695,18.3167 L12,19.882 L15.1305,18.3167 C17.42295,17.1705233 18.8991628,14.8673176 18.9950298,12.3200442 L19,12.0557 L19,6.69299 L12,4.06799 Z M15.4329,8.62909 C15.8235,8.23856 16.4566,8.23856 16.8471,8.62909 C17.2076538,8.98957 17.2353888,9.55680503 16.9303047,9.9490935 L16.8471,10.0433 L11.6127,15.2778 C11.2137857,15.6767143 10.5847383,15.7052082 10.1529478,15.3632816 L10.057,15.2778 L7.65285,12.8736 C7.26233,12.4831 7.26233,11.8499 7.65285,11.4594 C8.01333923,11.0989385 8.58056645,11.0712107 8.97286152,11.3762166 L9.06707,11.4594 L10.8348,13.2272 L15.4329,8.62909 Z"></path>
-            </svg>
+            <ModerationIcon className="settings-tab-icon" size={16} />
             <span className="settings-tab-label">Moderation</span>
           </button>
           
@@ -715,7 +720,7 @@ export default function SettingsDrawer({
             onClick={() => setActiveTab('channels')} 
             type="button"
           >
-            <TelevisionIcon className="settings-tab-icon" size={18} />
+            <ChannelsIcon className="settings-tab-icon" size={16} />
             <span className="settings-tab-label">Channels</span>
           </button>
           
@@ -724,11 +729,7 @@ export default function SettingsDrawer({
             onClick={() => setActiveTab('connections')} 
             type="button"
           >
-            <svg className="settings-tab-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M7.05025 1.53553C8.03344 0.552348 9.36692 0 10.7574 0C13.6528 0 16 2.34721 16 5.24264C16 6.63308 15.4477 7.96656 14.4645 8.94975L12.4142 11L11 9.58579L13.0503 7.53553C13.6584 6.92742 14 6.10264 14 5.24264C14 3.45178 12.5482 2 10.7574 2C9.89736 2 9.07258 2.34163 8.46447 2.94975L6.41421 5L5 3.58579L7.05025 1.53553Z"></path>
-              <path d="M7.53553 13.0503L9.58579 11L11 12.4142L8.94975 14.4645C7.96656 15.4477 6.63308 16 5.24264 16C2.34721 16 0 13.6528 0 10.7574C0 9.36693 0.552347 8.03344 1.53553 7.05025L3.58579 5L5 6.41421L2.94975 8.46447C2.34163 9.07258 2 9.89736 2 10.7574C2 12.5482 3.45178 14 5.24264 14C6.10264 14 6.92742 13.6584 7.53553 13.0503Z"></path>
-              <path d="M5.70711 11.7071L11.7071 5.70711L10.2929 4.29289L4.29289 10.2929L5.70711 11.7071Z"></path>
-            </svg>
+            <ConnectIcon className="settings-tab-icon" size={16} />
             <span className="settings-tab-label">Connections</span>
           </button>
           
@@ -737,12 +738,7 @@ export default function SettingsDrawer({
             onClick={() => setActiveTab('overlay')} 
             type="button"
           >
-            <svg className="settings-tab-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M11 1H1V3H11V1Z"></path>
-              <path d="M1 5H15V7H1V5Z"></path>
-              <path d="M11 9H1V11H11V9Z"></path>
-              <path d="M15 13H1V15H15V13Z"></path>
-            </svg>
+            <OverlayV2Icon className="settings-tab-icon" size={16} />
             <span className="settings-tab-label">Overlay</span>
           </button>
 
@@ -751,9 +747,7 @@ export default function SettingsDrawer({
             onClick={() => setActiveTab('premium')} 
             type="button"
           >
-            <svg className="settings-tab-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" aria-hidden="true">
-              <path d="M20.75 3C21.0557 3 21.3421 3.13962 21.5303 3.3746L21.6048 3.48102L25.8548 10.481C26.0556 10.8118 26.0459 11.2249 25.8395 11.5435L25.7634 11.6459L14.7634 24.6459C14.3906 25.0865 13.7317 25.1159 13.3207 24.7341L13.2366 24.6459L2.23662 11.6459C1.98663 11.3505 1.93182 10.941 2.08605 10.5941L2.14522 10.481L6.39522 3.48102C6.55388 3.21969 6.82182 3.04741 7.1204 3.00842L7.25001 3H20.75ZM17.515 12H10.484L13.999 20.672L17.515 12ZM22.844 12H19.673L16.756 19.195L22.844 12ZM8.326 12H5.155L11.242 19.193L8.326 12ZM9.674 5H7.81101L4.775 10H8.245L9.674 5ZM16.246 5H11.753L10.324 10H17.675L16.246 5ZM20.188 5H18.325L19.754 10H23.224L20.188 5Z"></path>
-            </svg>
+            <CrownIcon className="settings-tab-icon" size={16} />
             <span className="settings-tab-label">Premium</span>
           </button>
           
@@ -762,9 +756,7 @@ export default function SettingsDrawer({
             onClick={() => setActiveTab('account')} 
             type="button"
           >
-            <svg className="settings-tab-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" aria-hidden="true">
-              <path d="M69.3677,51.0059a30,30,0,1,0-42.7354,0A41.9971,41.9971,0,0,0,0,90a5.9966,5.9966,0,0,0,6,6H90a5.9966,5.9966,0,0,0,6-6A41.9971,41.9971,0,0,0,69.3677,51.0059ZM48,12A18,18,0,1,1,30,30,18.02,18.02,0,0,1,48,12ZM12.5977,84A30.0624,30.0624,0,0,1,42,60H54A30.0624,30.0624,0,0,1,83.4023,84Z"></path>
-            </svg>
+            <UserIcon className="settings-tab-icon" size={16} />
             <span className="settings-tab-label">Account</span>
           </button>
         </div>
@@ -1586,7 +1578,7 @@ export default function SettingsDrawer({
             <div className="settings-section" id="channels">
               <div className="settings-section-card">
                 <div className="settings-header-secondary" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <TelevisionIcon size={16} style={{ color: 'var(--accent-color, #ff6060)' }} /> Connect Stream Channels
+                  <ChannelsIcon size={16} color="var(--accent-color, #ff6060)" /> Connect Stream Channels
                 </div>
                 
                 {/* Add Channel Form */}

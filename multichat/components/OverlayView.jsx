@@ -658,7 +658,30 @@ export default function OverlayView() {
         if (isBot) return;
       }
 
-      setMessages(prev => [...prev, msg].slice(-30)); // limit overlay size to 30 items
+      setMessages(prev => {
+        if (msg.id && prev.some(m => m.id === msg.id)) return prev;
+        if (msg.platform === 'youtube' && (msg.eventType === 'subscription' || msg.eventType === 'membership' || msg.isGift || msg.eventDetails?.subType === 'gift_purchase')) {
+          const u = (msg.username || '').replace(/^@+/, '').trim().toLowerCase();
+          const d = (msg.displayName || '').replace(/^@+/, '').trim().toLowerCase();
+          const cId = (msg.channelId || msg.authorChannelId || '').trim().toLowerCase();
+          const subType = msg.eventDetails?.subType || msg.eventType;
+          const msgTime = Number(msg.rawTimestamp) || Date.now();
+          const isDup = prev.some(m => {
+            if (m.platform !== 'youtube') return false;
+            const mTime = Number(m.rawTimestamp) || 0;
+            if (Math.abs(msgTime - mTime) > 15000) return false;
+            const mU = (m.username || '').replace(/^@+/, '').trim().toLowerCase();
+            const mD = (m.displayName || '').replace(/^@+/, '').trim().toLowerCase();
+            const mCId = (m.channelId || m.authorChannelId || '').trim().toLowerCase();
+            const sameUser = (cId && mCId && cId === mCId) || (u && mU && u === mU) || (d && mD && d === mD);
+            if (!sameUser) return false;
+            const mSubType = m.eventDetails?.subType || m.eventType;
+            return (subType === 'gift_purchase' && mSubType === 'gift_purchase') || (m.text && msg.text && m.text.trim().toLowerCase() === msg.text.trim().toLowerCase());
+          });
+          if (isDup) return prev;
+        }
+        return [...prev, msg].slice(-30);
+      });
       
       // Auto-fade timer: only trigger if overlayFadeTime > 0
       if (overlayFadeTime > 0) {
@@ -776,8 +799,17 @@ export default function OverlayView() {
                     />
                   )}
                   <span style={{ color: msg.color, textShadow: shadowStyle }} className="msg-username">{getFormattedName(msg)}</span>
-                  <span style={{ color: 'var(--text-muted)', textShadow: shadowStyle }}>{msg.text}</span>
+                  <span style={{ color: 'var(--text-muted)', textShadow: shadowStyle }}>
+                    {msg.eventDetails?.milestoneText 
+                      ? `${msg.eventDetails.milestoneText}${msg.eventDetails?.tier && msg.eventDetails.tier !== 'Member' && msg.eventDetails.tier !== msg.eventDetails.milestoneText ? ` • ${msg.eventDetails.tier}` : ''}`
+                      : msg.text}
+                  </span>
                 </div>
+                {msg.eventDetails?.hasUserMessage && msg.eventDetails?.userMessage && (
+                  <div className="event-user-message" style={{ color: '#ffffff', fontSize: '13px', marginTop: '2px', textShadow: shadowStyle }}>
+                    {msg.eventDetails.userMessage}
+                  </div>
+                )}
                 {msg.eventDetails && msg.eventDetails.amount && (
                   <div className="event-details" style={{ textShadow: shadowStyle }}>{msg.eventDetails.amount}</div>
                 )}
