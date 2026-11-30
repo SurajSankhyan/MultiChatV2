@@ -58,6 +58,26 @@ function parseCandidateTimestamp(candidateTime: any): { startTime: number | null
   return { startTime: null, isExact: false };
 }
 
+function parseViewerCountString(str: any): number {
+  if (!str || typeof str !== 'string') return 0;
+  const clean = str.replace(/[\u00A0\u202F]/g, ' ').trim();
+  const match = clean.match(/([0-9]+(?:[.,\s][0-9]+)*)\s*([KMBkmb])?/);
+  if (!match) return 0;
+  let numPart = match[1];
+  const unit = (match[2] || '').toLowerCase();
+  if (unit) {
+    numPart = numPart.replace(/,/g, '.').replace(/\s/g, '');
+  } else {
+    numPart = numPart.replace(/[\s,]/g, '');
+  }
+  const num = parseFloat(numPart);
+  if (isNaN(num)) return 0;
+  if (unit === 'k') return Math.round(num * 1000);
+  if (unit === 'm') return Math.round(num * 1000000);
+  if (unit === 'b') return Math.round(num * 1000000000);
+  return Math.round(num);
+}
+
 function parsePlayerJson(json: any) {
   if (!json || json.error) return null;
   const mf = json.microformat?.playerMicroformatRenderer;
@@ -71,7 +91,8 @@ function parsePlayerJson(json: any) {
     !liveDetails?.actualEndTime &&
     !json.playabilityStatus?.errorScreen
   );
-  const viewers = isLive ? (parseInt(liveDetails?.concurrentViewers || liveDetails?.viewerCount, 10) || 0) : 0;
+  const rawViewers = liveDetails?.concurrentViewers || liveDetails?.viewerCount || (json.videoDetails?.isLive ? json.videoDetails?.viewCount : 0);
+  const viewers = isLive ? (parseInt(rawViewers, 10) || 0) : 0;
   const title = json.videoDetails?.title || '';
   const author = json.videoDetails?.author || '';
 
@@ -132,24 +153,57 @@ function parseHtmlMetadata(html: string) {
 
   let viewers = 0;
   if (isLive) {
-    const watchingMatch = html.match(/([0-9.,KMBkmb]+)\s+watching/i);
-    if (watchingMatch && watchingMatch[1]) {
-      const text = watchingMatch[1].toLowerCase().replace(/,/g, '');
-      if (text.includes('k')) viewers = Math.round(parseFloat(text.replace(/[^0-9.]/g, '')) * 1000);
-      else if (text.includes('m')) viewers = Math.round(parseFloat(text.replace(/[^0-9.]/g, '')) * 1000000);
-      else viewers = parseInt(text.replace(/[^0-9]/g, ''), 10) || 0;
-    }
-    if (!viewers) {
-      const shortIdx = html.indexOf('"shortViewCountText"');
-      if (shortIdx !== -1) {
-        const sub = html.substring(shortIdx, shortIdx + 300);
-        const runTextMatch = sub.match(/"text"\s*:\s*"([^"]+)"/);
-        if (runTextMatch && runTextMatch[1] && sub.includes('watching')) {
-          const text = runTextMatch[1].toLowerCase().replace(/,/g, '');
-          if (text.includes('k')) viewers = Math.round(parseFloat(text.replace(/[^0-9.]/g, '')) * 1000);
-          else if (text.includes('m')) viewers = Math.round(parseFloat(text.replace(/[^0-9.]/g, '')) * 1000000);
-          else viewers = parseInt(text.replace(/[^0-9]/g, ''), 10) || 0;
+    // 1. Try ytInitialPlayerResponse inside HTML
+    try {
+      const playerMatch = html.match(/ytInitialPlayerResponse\s*=\s*(\{.*?\});\s*(?:var\s+meta|<\/script>)/s) ||
+                          html.match(/ytInitialPlayerResponse\s*=\s*(\{.*?\});/);
+      if (playerMatch && playerMatch[1]) {
+        const playerJson = JSON.parse(playerMatch[1]);
+        const mf = playerJson?.microformat?.playerMicroformatRenderer;
+        const liveDetails = mf?.liveBroadcastDetails;
+        const candidateViewers = liveDetails?.concurrentViewers || liveDetails?.viewerCount || (playerJson?.videoDetails?.isLive ? playerJson?.videoDetails?.viewCount : null);
+        if (candidateViewers) {
+          const parsedV = parseInt(candidateViewers, 10);
+          if (!isNaN(parsedV) && parsedV > 0) viewers = parsedV;
         }
+      }
+    } catch (e) {}
+
+    // 2. Direct regex for "concurrentViewers" or "originalViewCount" in html
+    if (!viewers) {
+      const directMatch = html.match(/"concurrentViewers"\s*:\s*"?(\d+)"?/i) ||
+                          html.match(/"originalViewCount"\s*:\s*"?(\d+)"?/i);
+      if (directMatch && directMatch[1]) {
+        const parsedV = parseInt(directMatch[1], 10);
+        if (!isNaN(parsedV) && parsedV > 0) viewers = parsedV;
+      }
+    }
+
+    // 3. Try "viewCountText" / "shortViewCountText" in html
+    if (!viewers) {
+      const textBlocks = ['"shortViewCountText"', '"viewCountText"', '"viewCount"'];
+      for (const block of textBlocks) {
+        const idx = html.indexOf(block);
+        if (idx !== -1) {
+          const sub = html.substring(idx, idx + 350);
+          const m = sub.match(/"(?:simpleText|text)"\s*:\s*"([^"]+)"/i);
+          if (m && m[1]) {
+            const parsedV = parseViewerCountString(m[1]);
+            if (parsedV > 0) {
+              viewers = parsedV;
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    // 4. Try regex matching watching pattern across languages
+    if (!viewers) {
+      const watchingMatch = html.match(/([0-9.,\s\u00A0KMBkmb]+)\s*(?:watching|watching\s+now|waiting|en\s+direct|en\s+vivo|spectateurs|zuschauer|espectadores|लोग\s+देख\s+रहे\s+हैं|視聴中)/i);
+      if (watchingMatch && watchingMatch[1]) {
+        const parsedV = parseViewerCountString(watchingMatch[1]);
+        if (parsedV > 0) viewers = parsedV;
       }
     }
   }
@@ -157,12 +211,11 @@ function parseHtmlMetadata(html: string) {
   let likes = 0;
   const likeMatch = html.match(/"likeCount"\s*:\s*"([0-9.,KMBkmb]+)"/i) || 
                     html.match(/"likeCount"\s*:\s*([0-9]+)/i) ||
-                    html.match(/"label"\s*:\s*"([0-9.,KMBkmb]+)\s+likes?"/i);
+                    html.match(/"label"\s*:\s*"([0-9.,\s\u00A0KMBkmb]+)\s+likes?"/i) ||
+                    html.match(/"defaultText"\s*:\s*\{\s*"accessibility"\s*:\s*\{\s*"accessibilityData"\s*:\s*\{\s*"label"\s*:\s*"([0-9.,\s\u00A0KMBkmb]+)\s+likes?"/i);
   if (likeMatch && likeMatch[1]) {
-    const text = String(likeMatch[1]).toLowerCase().replace(/,/g, '');
-    if (text.includes('k')) likes = Math.round(parseFloat(text.replace(/[^0-9.]/g, '')) * 1000);
-    else if (text.includes('m')) likes = Math.round(parseFloat(text.replace(/[^0-9.]/g, '')) * 1000000);
-    else likes = parseInt(text.replace(/[^0-9]/g, ''), 10) || 0;
+    const parsedL = parseViewerCountString(likeMatch[1]);
+    if (parsedL > 0) likes = parsedL;
   }
 
   let title = '';
@@ -418,6 +471,24 @@ export async function fetchLiveStreamInfo(videoId: string, cookie?: string) {
       const html = await watchRes.text();
       const parsed = parseHtmlMetadata(html);
       if (parsed && (parsed.startTime || parsed.isLive)) {
+        if (parsed.isLive && (!parsed.viewers || parsed.viewers === 0)) {
+          try {
+            const yt = await getInnertubeInstance(undefined, cookie);
+            const basicInfo = await yt.getBasicInfo(videoId);
+            const bi = basicInfo?.basic_info as any;
+            if (bi) {
+              const biViewers = typeof bi.concurrent_viewers === 'number' && bi.concurrent_viewers > 0
+                ? bi.concurrent_viewers
+                : (parseInt(bi.concurrent_viewers, 10) || (typeof bi.view_count === 'number' && bi.view_count > 0 ? bi.view_count : (parseInt(bi.view_count, 10) || 0)));
+              if (biViewers > 0) {
+                parsed.viewers = biViewers;
+              }
+              if (!parsed.likes && bi.like_count) {
+                parsed.likes = typeof bi.like_count === 'number' ? bi.like_count : (parseInt(bi.like_count, 10) || 0);
+              }
+            }
+          } catch (e) {}
+        }
         return parsed;
       }
     }
@@ -433,7 +504,11 @@ export async function fetchLiveStreamInfo(videoId: string, cookie?: string) {
       const { startTime, isExact } = parseCandidateTimestamp(candidateTime);
 
       const isLive = Boolean(bi.is_live === true && !bi.is_ended && !bi.actual_end_time);
-      const viewers = isLive ? (typeof bi.concurrent_viewers === 'number' ? bi.concurrent_viewers : (parseInt(bi.concurrent_viewers, 10) || 0)) : 0;
+      const viewers = isLive ? (
+        typeof bi.concurrent_viewers === 'number' && bi.concurrent_viewers > 0
+          ? bi.concurrent_viewers
+          : (parseInt(bi.concurrent_viewers, 10) || (typeof bi.view_count === 'number' && bi.view_count > 0 ? bi.view_count : (parseInt(bi.view_count, 10) || 0)))
+      ) : 0;
       const likes = typeof bi.like_count === 'number' ? bi.like_count : (parseInt(bi.like_count, 10) || 0);
       const title = bi.title || '';
       const author = bi.author || bi.channel?.name || '';

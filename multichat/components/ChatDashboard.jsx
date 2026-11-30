@@ -424,8 +424,22 @@ export default function ChatDashboard({
     const stored = localStorage.getItem('prochat_blocked_users');
     return stored ? new Set(JSON.parse(stored)) : new Set();
   });
-  const [streamViewers, setStreamViewers] = useState({});
-  const [streamLikes, setStreamLikes] = useState({});
+  const [streamViewers, setStreamViewers] = useState(() => {
+    try {
+      const stored = localStorage.getItem('prochat_cached_stream_viewers');
+      return stored ? JSON.parse(stored) : {};
+    } catch (e) {
+      return {};
+    }
+  });
+  const [streamLikes, setStreamLikes] = useState(() => {
+    try {
+      const stored = localStorage.getItem('prochat_cached_stream_likes');
+      return stored ? JSON.parse(stored) : {};
+    } catch (e) {
+      return {};
+    }
+  });
   const [resolvedStreamerNames, setResolvedStreamerNames] = useState({});
 
   // 1. Fetch channel database mappings on mount to populate display names (e.g. "@duplicatebunnysank9" -> "Duplicate Bunny Sank")
@@ -2107,10 +2121,18 @@ export default function ChatDashboard({
     enabledChannels.forEach(ch => {
       const raw = (ch.name || '').toLowerCase().trim();
       const clean = raw.replace(/^@+/, '').trim();
+      const plat = (ch.platform || '').toLowerCase().trim();
       currentEnabledKeys.add(raw);
       currentEnabledKeys.add(clean);
       currentEnabledKeys.add(`@${clean}`);
       currentEnabledKeys.add(ch.name);
+      if (plat) {
+        currentEnabledKeys.add(`${plat}_${raw}`);
+        currentEnabledKeys.add(`${plat}_${clean}`);
+        currentEnabledKeys.add(`${plat}_@${clean}`);
+        currentEnabledKeys.add(`${plat}_${ch.name}`);
+        currentEnabledKeys.add(`${plat}_@${raw}`);
+      }
     });
 
     setPlatformStatuses(prev => {
@@ -2129,7 +2151,8 @@ export default function ChatDashboard({
       let changed = false;
       const next = { ...prev };
       Object.keys(next).forEach(k => {
-        if (!currentEnabledKeys.has(k)) {
+        const cleanK = k.toLowerCase().replace(/^@+/, '').trim();
+        if (!currentEnabledKeys.has(k) && !currentEnabledKeys.has(cleanK)) {
           delete next[k];
           changed = true;
         }
@@ -2141,7 +2164,8 @@ export default function ChatDashboard({
       let changed = false;
       const next = { ...prev };
       Object.keys(next).forEach(k => {
-        if (!currentEnabledKeys.has(k)) {
+        const cleanK = k.toLowerCase().replace(/^@+/, '').trim();
+        if (!currentEnabledKeys.has(k) && !currentEnabledKeys.has(cleanK)) {
           delete next[k];
           changed = true;
         }
@@ -2153,7 +2177,8 @@ export default function ChatDashboard({
       let changed = false;
       const next = { ...prev };
       Object.keys(next).forEach(k => {
-        if (!currentEnabledKeys.has(k) && !currentEnabledKeys.has(k.replace(/^@+/, ''))) {
+        const cleanK = k.toLowerCase().replace(/^@+/, '').trim();
+        if (!currentEnabledKeys.has(k) && !currentEnabledKeys.has(cleanK) && !currentEnabledKeys.has(k.replace(/^@+/, ''))) {
           delete next[k];
           changed = true;
         }
@@ -3534,7 +3559,7 @@ export default function ChatDashboard({
     const realLikes = streamLikes[`${ch.platform}_${cleanName}`] ?? streamLikes[`${ch.platform}_${rawClean}`] ?? streamLikes[`${ch.platform}_@${cleanName}`] ?? streamLikes[`${ch.platform}_${ch.name}`] ?? streamLikes[`${ch.platform}_${lowerName}`] ?? 0;
     const startTime = streamStartTimes[`${ch.platform}_${cleanName}`] ?? streamStartTimes[`${ch.platform}_${rawClean}`] ?? streamStartTimes[`${ch.platform}_@${cleanName}`] ?? streamStartTimes[`${ch.platform}_@${rawClean}`] ?? streamStartTimes[`${ch.platform}_${ch.name}`] ?? streamStartTimes[`${ch.platform}_${lowerName}`];
     const isConnected = status === 'connected' || status === 'live';
-    return realCount > 0 || realLikes > 0 || (isConnected && (ch.platform === 'youtube' ? (realCount > 0 || !!startTime) : !!startTime));
+    return isConnected || realCount > 0 || realLikes > 0 || !!startTime;
   }, [platformStatuses, streamViewers, streamLikes, streamStartTimes]);
 
   const enabledChannels = useMemo(() => activeChannels.filter(ch => ch.enabled), [activeChannels]);
@@ -3711,26 +3736,14 @@ export default function ChatDashboard({
   };
 
   const { totalConnectedViewers, displayViewerCount, totalConnectedLikes, displayLikesCount } = useMemo(() => {
-    const totalConnectedViewers = Object.entries(streamViewers)
-      .filter(([chName]) => activeChannels.some(ch => ch.enabled && (
-        ch.name.toLowerCase().replace(/^@+/, '').trim() === chName ||
-        ch.name.toLowerCase().replace('@', '').trim() === chName
-      )))
-      .reduce((sum, [, count]) => sum + (count || 0), 0);
-
+    const totalConnectedViewers = Object.values(activeViewersByPlatform).reduce((sum, count) => sum + (count || 0), 0);
     const displayViewerCount = activeChannels.some(ch => ch.enabled) ? totalConnectedViewers : 0;
 
-    const totalConnectedLikes = Object.entries(streamLikes)
-      .filter(([chName]) => activeChannels.some(ch => ch.enabled && ch.platform === 'youtube' && (
-        ch.name.toLowerCase().replace(/^@+/, '').trim() === chName ||
-        ch.name.toLowerCase().replace('@', '').trim() === chName
-      )))
-      .reduce((sum, [, count]) => sum + (count || 0), 0);
-
+    const totalConnectedLikes = Object.values(activeLikesByPlatform).reduce((sum, count) => sum + (count || 0), 0);
     const displayLikesCount = activeChannels.some(ch => ch.enabled && ch.platform === 'youtube') ? totalConnectedLikes : 0;
 
     return { totalConnectedViewers, displayViewerCount, totalConnectedLikes, displayLikesCount };
-  }, [streamViewers, streamLikes, activeChannels]);
+  }, [activeViewersByPlatform, activeLikesByPlatform, activeChannels]);
 
   const formatLikesNumber = (num) => {
     if (!num || isNaN(num)) return '0';
@@ -4184,12 +4197,10 @@ export default function ChatDashboard({
                                     streamStartTimes[`${ch.platform}_@${rawClean}`] ?? 
                                     streamStartTimes[`${ch.platform}_${ch.name}`] ?? 
                                     streamStartTimes[`${ch.platform}_${lowerName}`];
-                  const viewers = streamViewers[`${ch.platform}_${cleanName}`] ?? streamViewers[`${ch.platform}_${rawClean}`] ?? streamViewers[`${ch.platform}_@${cleanName}`] ?? 0;
-                  const likes = streamLikes[`${ch.platform}_${cleanName}`] ?? streamLikes[`${ch.platform}_${rawClean}`] ?? streamLikes[`${ch.platform}_@${cleanName}`] ?? 0;
+                  const viewers = streamViewers[`${ch.platform}_${cleanName}`] ?? streamViewers[`${ch.platform}_${rawClean}`] ?? streamViewers[`${ch.platform}_@${cleanName}`] ?? streamViewers[`${ch.platform}_${ch.name}`] ?? streamViewers[`${ch.platform}_${lowerName}`] ?? 0;
+                  const likes = streamLikes[`${ch.platform}_${cleanName}`] ?? streamLikes[`${ch.platform}_${rawClean}`] ?? streamLikes[`${ch.platform}_@${cleanName}`] ?? streamLikes[`${ch.platform}_${ch.name}`] ?? streamLikes[`${ch.platform}_${lowerName}`] ?? 0;
                   
-                  const isOnline = ch.platform === 'youtube'
-                    ? isConnected
-                    : (isConnected && (viewers > 0 || !!startTime));
+                  const isOnline = isConnected || viewers > 0 || (ch.platform === 'youtube' ? (likes > 0 || !!startTime) : !!startTime);
                   
                   return (
                     <Tooltip key={ch.id} delayDuration={150}>
