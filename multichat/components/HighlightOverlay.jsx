@@ -519,12 +519,12 @@ export default function HighlightOverlay({ previewData = null }) {
               alignItems: 'center',
               justifyContent: 'center',
               gap: '4px',
-              backgroundColor: '#DD98FF',
-              color: '#0F0F0F',
-              padding: '3px 9px',
+              backgroundColor: '#FF0033',
+              color: '#FFFFFF',
+              padding: '2.5px 8px',
               borderRadius: '9999px',
-              fontSize: '13px',
-              fontWeight: '600',
+              fontSize: '12.5px',
+              fontWeight: '700',
               lineHeight: '1.1',
               letterSpacing: '-0.1px',
               verticalAlign: 'middle'
@@ -532,8 +532,8 @@ export default function HighlightOverlay({ previewData = null }) {
           >
             <svg 
               viewBox="0 0 24 24" 
-              fill="#0F0F0F" 
-              style={{ width: '14px', height: '14px', display: 'block', flexShrink: 0 }}
+              fill="#FFFFFF" 
+              style={{ width: '13px', height: '13px', display: 'block', flexShrink: 0 }}
             >
               <path d="M5 16.5L3 7.5L8.2 11.5L12 5L15.8 11.5L21 7.5L19 16.5H5Z" />
               <rect x="5" y="18.2" width="14" height="2.2" rx="1.1" />

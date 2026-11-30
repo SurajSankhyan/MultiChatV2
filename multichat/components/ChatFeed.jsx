@@ -1133,9 +1133,36 @@ const ChatMessageRow = React.memo(({
             {renderUsernameWithTooltip(msg, '', { color: getUsernameColor(msg) })}
 
             {/* Post-username badges (YouTube native standard) */}
-            {settings.showBadges && msg.platform === 'youtube' && msg.badges && msg.badges.length > 0 && (
+            {settings.showBadges && msg.platform === 'youtube' && (
               <span className="youtube-badges-wrapper">
-                {msg.badges.map((badge, bIdx) => renderYoutubeBadge(badge, msg))}
+                {msg.badges && msg.badges.map((badge, bIdx) => renderYoutubeBadge(badge, msg))}
+                {!msg.badges?.some(b => typeof b === 'string' && b.startsWith('rank_')) && (msg.youtubeRank || (youtubeTop3Ranks && (() => {
+                  const keys = [
+                    msg.authorExternalChannelId,
+                    msg.userId,
+                    msg.channelId,
+                    (msg.username || '').toLowerCase().replace('@', '').trim(),
+                    (msg.displayName || '').toLowerCase().replace('@', '').trim()
+                  ].filter(Boolean);
+                  for (const k of keys) {
+                    const found = youtubeTop3Ranks.get(k);
+                    if (found && found >= 1 && found <= 3) return found;
+                  }
+                  return null;
+                })())) && renderYoutubeBadge(`rank_${msg.youtubeRank || (youtubeTop3Ranks && (() => {
+                  const keys = [
+                    msg.authorExternalChannelId,
+                    msg.userId,
+                    msg.channelId,
+                    (msg.username || '').toLowerCase().replace('@', '').trim(),
+                    (msg.displayName || '').toLowerCase().replace('@', '').trim()
+                  ].filter(Boolean);
+                  for (const k of keys) {
+                    const found = youtubeTop3Ranks.get(k);
+                    if (found && found >= 1 && found <= 3) return found;
+                  }
+                  return null;
+                })())}`, msg)}
               </span>
             )}
 
@@ -2582,7 +2609,7 @@ export default function ChatFeed({
     if (badge === 'broadcaster' || badge === 'owner') return null;
     if (typeof badge === 'string' && badge.startsWith('rank_')) {
       const rankNum = parseInt(badge.split('_')[1]) || 1;
-      const rankBg = '#DD98FF';
+      const rankBg = '#FF0033';
       const badgeEl = (
         <span 
           key={`${msg.id}-yt-rank-${rankNum}`}
@@ -2594,11 +2621,11 @@ export default function ChatFeed({
             justifyContent: 'center',
             gap: '3.5px',
             backgroundColor: rankBg,
-            color: '#0F0F0F',
+            color: '#FFFFFF',
             padding: '2px 7px',
             borderRadius: '9999px',
             fontSize: '11.5px',
-            fontWeight: '600',
+            fontWeight: '700',
             lineHeight: '1.1',
             letterSpacing: '-0.1px',
             userSelect: 'none',
@@ -2607,7 +2634,7 @@ export default function ChatFeed({
         >
           <svg 
             viewBox="0 0 24 24" 
-            fill="#0F0F0F" 
+            fill="#FFFFFF" 
             style={{ width: '12px', height: '12px', display: 'block', flexShrink: 0 }}
           >
             <path d="M5 16.5L3 7.5L8.2 11.5L12 5L15.8 11.5L21 7.5L19 16.5H5Z" />

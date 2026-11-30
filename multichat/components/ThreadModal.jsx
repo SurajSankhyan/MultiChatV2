@@ -662,13 +662,13 @@ export default function ThreadModal({
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
-                                gap: '4px',
-                                backgroundColor: '#DD98FF',
-                                color: '#0F0F0F',
-                                padding: '2px 8px',
+                                gap: '3.5px',
+                                backgroundColor: '#FF0033',
+                                color: '#FFFFFF',
+                                padding: '2px 7px',
                                 borderRadius: '9999px',
-                                fontSize: '12px',
-                                fontWeight: '600',
+                                fontSize: '11.5px',
+                                fontWeight: '700',
                                 lineHeight: '1.1',
                                 letterSpacing: '-0.1px',
                                 verticalAlign: 'middle',
@@ -678,7 +678,7 @@ export default function ThreadModal({
                             >
                               <svg 
                                 viewBox="0 0 24 24" 
-                                fill="#0F0F0F" 
+                                fill="#FFFFFF" 
                                 style={{ width: '12px', height: '12px', display: 'block', flexShrink: 0 }}
                               >
                                 <path d="M5 16.5L3 7.5L8.2 11.5L12 5L15.8 11.5L21 7.5L19 16.5H5Z" />

@@ -1291,13 +1291,13 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  background-color: #DD98FF;
-  color: #0F0F0F;
-  padding: 2px 8px;
+  gap: 3.5px;
+  background-color: #FF0033;
+  color: #FFFFFF;
+  padding: 2px 7px;
   border-radius: 9999px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 700;
   line-height: 1.1;
   vertical-align: middle;
   letter-spacing: -0.1px;
@@ -1309,8 +1309,12 @@ body {
 .youtube-rank-badge.youtube-rank-1,
 .youtube-rank-badge.youtube-rank-2,
 .youtube-rank-badge.youtube-rank-3 {
-  background-color: #DD98FF;
-  color: #0F0F0F;
+  background-color: #FF0033;
+  color: #FFFFFF;
+}
+
+.youtube-rank-badge svg {
+  fill: #FFFFFF;
 }
 
 .msg-platform-icon {

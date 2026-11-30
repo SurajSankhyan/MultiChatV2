@@ -4484,7 +4484,7 @@ export default function ChatDashboard({
                       }
                     }
                     if (!rank || rank < 1 || rank > 3) return null;
-                    const rankBg = '#DD98FF';
+                    const rankBg = '#FF0033';
                     return (
                       <span 
                         className={`youtube-rank-badge youtube-rank-${rank}`}
@@ -4495,11 +4495,11 @@ export default function ChatDashboard({
                           justifyContent: 'center',
                           gap: '3.5px',
                           backgroundColor: rankBg,
-                          color: '#0F0F0F',
+                          color: '#FFFFFF',
                           padding: '2px 7px',
                           borderRadius: '9999px',
                           fontSize: '11px',
-                          fontWeight: '600',
+                          fontWeight: '700',
                           lineHeight: '1.1',
                           letterSpacing: '-0.1px',
                           marginLeft: '4px',
@@ -4508,7 +4508,7 @@ export default function ChatDashboard({
                       >
                         <svg 
                           viewBox="0 0 24 24" 
-                          fill="#0F0F0F" 
+                          fill="#FFFFFF" 
                           style={{ width: '11px', height: '11px', display: 'block', flexShrink: 0 }}
                         >
                           <path d="M5 16.5L3 7.5L8.2 11.5L12 5L15.8 11.5L21 7.5L19 16.5H5Z" />
