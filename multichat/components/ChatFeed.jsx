@@ -245,7 +245,8 @@ const ChatMessageRow = React.memo(({
   onHighlightMessage,
   activeHighlightId,
   heldSuper,
-  onAvatarClick
+  onAvatarClick,
+  youtubeTop3Ranks
 }) => {
   const isHighlighted = activeHighlightId === msg?.id;
   const avatarUrl = resolveMessageAvatar(msg, user);
@@ -1136,33 +1137,26 @@ const ChatMessageRow = React.memo(({
             {settings.showBadges && msg.platform === 'youtube' && (
               <span className="youtube-badges-wrapper">
                 {msg.badges && msg.badges.map((badge, bIdx) => renderYoutubeBadge(badge, msg))}
-                {!msg.badges?.some(b => typeof b === 'string' && b.startsWith('rank_')) && (msg.youtubeRank || (youtubeTop3Ranks && (() => {
-                  const keys = [
-                    msg.authorExternalChannelId,
-                    msg.userId,
-                    msg.channelId,
-                    (msg.username || '').toLowerCase().replace('@', '').trim(),
-                    (msg.displayName || '').toLowerCase().replace('@', '').trim()
-                  ].filter(Boolean);
-                  for (const k of keys) {
-                    const found = youtubeTop3Ranks.get(k);
-                    if (found && found >= 1 && found <= 3) return found;
+                {!msg.badges?.some(b => typeof b === 'string' && b.startsWith('rank_')) && (() => {
+                  let r = (typeof msg.youtubeRank === 'number' && msg.youtubeRank >= 1 && msg.youtubeRank <= 3) ? msg.youtubeRank : null;
+                  if (!r && typeof youtubeTop3Ranks !== 'undefined' && youtubeTop3Ranks) {
+                    const keys = [
+                      msg.authorExternalChannelId,
+                      msg.userId,
+                      msg.channelId,
+                      (msg.username || '').toLowerCase().replace('@', '').trim(),
+                      (msg.displayName || '').toLowerCase().replace('@', '').trim()
+                    ].filter(Boolean);
+                    for (const k of keys) {
+                      const found = youtubeTop3Ranks.get(k);
+                      if (found && found >= 1 && found <= 3) {
+                        r = found;
+                        break;
+                      }
+                    }
                   }
-                  return null;
-                })())) && renderYoutubeBadge(`rank_${msg.youtubeRank || (youtubeTop3Ranks && (() => {
-                  const keys = [
-                    msg.authorExternalChannelId,
-                    msg.userId,
-                    msg.channelId,
-                    (msg.username || '').toLowerCase().replace('@', '').trim(),
-                    (msg.displayName || '').toLowerCase().replace('@', '').trim()
-                  ].filter(Boolean);
-                  for (const k of keys) {
-                    const found = youtubeTop3Ranks.get(k);
-                    if (found && found >= 1 && found <= 3) return found;
-                  }
-                  return null;
-                })())}`, msg)}
+                  return r ? renderYoutubeBadge(`rank_${r}`, msg) : null;
+                })()}
               </span>
             )}
 
@@ -3015,6 +3009,7 @@ export default function ChatFeed({
                     activeHighlightId={activeHighlightId}
                     heldSuper={heldSuper}
                     onAvatarClick={handleAvatarClick}
+                    youtubeTop3Ranks={youtubeTop3Ranks}
                   />
                 );
               });
