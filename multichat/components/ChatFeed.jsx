@@ -324,7 +324,13 @@ const ChatMessageRow = React.memo(({
           })}
 
           <span style={{ color: '#ffffff', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-            <span>{msg.text || `sent ${giftName}`}</span>
+            <span>{(() => {
+              let txt = msg.text || `sent ${giftName}`;
+              if (jewelsAmount && !/jewels?/i.test(txt)) {
+                txt = `${txt.trim()} for ${jewelsAmount} Jewels`;
+              }
+              return txt;
+            })()}</span>
             {giftImg && (
               <img 
                 src={giftImg} 
@@ -334,7 +340,7 @@ const ChatMessageRow = React.memo(({
             )}
           </span>
 
-          {jewelsAmount && (
+          {jewelsAmount && !/jewels?/i.test(msg.text || '') && (
             <span className="youtube-jewels-badge" title={`${jewelsAmount} Jewels`} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
               <svg className="jewel-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ width: '14px', height: '14px' }}>
                 <path d="M6 3h12l4 7-10 12L2 10l4-7z" fill="url(#jewelGradient-feed)" stroke="#ff74c8" strokeWidth="1.2" strokeLinejoin="round"/>

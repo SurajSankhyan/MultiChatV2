@@ -3,6 +3,7 @@
 // Global caches to store resolved channel names and handle pending network requests
 const YOUTUBE_NAME_CACHE = new Map(); // channelId -> displayName
 const PENDING_NAME_RESOLVES = new Map(); // channelId -> Promise<displayName>
+const YOUTUBE_USER_AVATAR_CACHE = new Map(); // channelId or username -> avatarUrl
 
 // Mapping of YouTube Gift items to their default Jewel values
 export const YOUTUBE_GIFT_JEWELS_MAP = {
@@ -84,7 +85,7 @@ export const YOUTUBE_GIFT_JEWELS_MAP = {
 
 export function detectGiftFromText(text, parts = []) {
   if (!text || typeof text !== 'string') return null;
-  const clean = text.trim();
+  const clean = text.replace(/^(?:\[?\d+:\d+(?:\s*[AP]M)?\]?,?\s*)/i, '').trim();
   
   const m = clean.match(/^(?:@?([^\s:]+(?:\s+[^\s:]+)*?)\s+)?(?:sent|gifted)\s+(.+)$/i);
   if (!m) return null;
@@ -2047,6 +2048,14 @@ export class YoutubeChatClient {
         if (!author) {
           const candAuthor = node.authorName?.content || node.authorName?.simpleText || node.senderName?.content || node.senderName?.simpleText || (typeof node.authorName === 'string' ? node.authorName : null) || (typeof node.senderName === 'string' ? node.senderName : null);
           if (candAuthor && String(candAuthor).trim()) author = String(candAuthor).trim();
+          if (!author && node.contextMenuAccessibility?.accessibilityData?.label) {
+            const cm = node.contextMenuAccessibility.accessibilityData.label.match(/(?:actions|options|menu)\s+for\s+@?([^\s.]+)/i);
+            if (cm && cm[1]) author = cm[1].trim();
+          }
+          if (!author && node.accessibility?.accessibilityData?.label) {
+            const am = node.accessibility.accessibilityData.label.match(/(?:^|\d+:\d+(?:\s*[AP]M)?,\s*)@?([^\s:]+(?:\s+[^\s:]+)*?)\s+(?:sent|gifted)\b/i);
+            if (am && am[1]) author = am[1].trim();
+          }
         }
         if (!giftName) {
           const candGift = node.giftName?.content || node.giftName?.simpleText || node.itemName?.content || (typeof node.giftName === 'string' ? node.giftName : null);
@@ -2062,13 +2071,17 @@ export class YoutubeChatClient {
             rawText = String(candContent).trim();
           }
         }
-        if (Array.isArray(node.sources)) {
-          for (const s of node.sources) {
+        const candThumbs = Array.isArray(node.sources) ? node.sources : (Array.isArray(node.thumbnails) ? node.thumbnails : null);
+        if (candThumbs) {
+          for (const s of candThumbs) {
             if (s?.url && typeof s.url === 'string') {
               const u = normalizeUrl(s.url);
-              if (u && (u.includes('yt3.ggpht.com') || u.includes('googleusercontent.com'))) {
-                if (!avatarUrl && (u.includes('=s') || u.includes('photo'))) avatarUrl = u;
-                else if (!giftImg) giftImg = u;
+              if (u && (u.includes('yt3.ggpht.com') || u.includes('yt4.ggpht.com') || u.includes('googleusercontent.com'))) {
+                if (!avatarUrl && (u.includes('=s') || u.includes('photo') || /author|sender|avatar|user/i.test(JSON.stringify(node)))) {
+                  avatarUrl = u;
+                } else if (!giftImg && (u.includes('sticker') || u.includes('gift') || u.includes('pdg'))) {
+                  giftImg = u;
+                }
               } else if (u && !giftImg && (u.includes('gstatic.com') || u.includes('ytimg.com') || u.includes('gift') || u.includes('jewel'))) {
                 giftImg = u;
               }
@@ -2105,7 +2118,33 @@ export class YoutubeChatClient {
         poll.seenIds.add(dedupId);
       }
 
-      const displayText = rawText || `sent ${giftName}`;
+      if (!avatarUrl && cleanAuthor && cleanAuthor !== 'Viewer') {
+        const lowerAuth = cleanAuthor.toLowerCase();
+        if (YOUTUBE_USER_AVATAR_CACHE.has(lowerAuth)) {
+          avatarUrl = YOUTUBE_USER_AVATAR_CACHE.get(lowerAuth);
+        }
+      }
+
+      if (avatarUrl) {
+        if (/=s\d+/.test(avatarUrl)) {
+          avatarUrl = avatarUrl.replace(/=s\d+/, '=s1280');
+        } else if (!avatarUrl.includes('=')) {
+          avatarUrl = `${avatarUrl}=s1280`;
+        }
+        if (cleanAuthor && cleanAuthor !== 'Viewer') {
+          YOUTUBE_USER_AVATAR_CACHE.set(cleanAuthor.toLowerCase(), avatarUrl);
+        }
+      }
+
+      let displayText = rawText || `sent ${giftName}`;
+      if (cleanAuthor && cleanAuthor !== 'Viewer') {
+        const authorRegex = new RegExp(`^(?:@?${cleanAuthor.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}|anon)\\s+`, 'i');
+        displayText = displayText.replace(authorRegex, '');
+      }
+      if (jewels && !/jewels?/i.test(displayText)) {
+        displayText = `${displayText.trim()} for ${jewels} Jewels`;
+      }
+
       const parts = [{ type: 'text', content: displayText }];
       if (giftImg) parts.push({ type: 'emote', name: giftName, url: giftImg });
 
@@ -2414,7 +2453,7 @@ export class YoutubeChatClient {
             jewels: jewels,
             imageUrl: stickerUrl
           };
-          text = `sent ${stickerName}`;
+          text = `sent ${stickerName}${jewels ? ` for ${jewels} Jewels` : ''}`;
           parts.push({ type: 'text', content: text });
           if (stickerUrl) {
             parts.push({ type: 'emote', name: stickerName, url: stickerUrl });
@@ -2808,26 +2847,38 @@ export class YoutubeChatClient {
         };
 
         if (!text) {
-          text = `sent ${giftName}`;
+          text = `sent ${giftName}${jewels ? ` for ${jewels} Jewels` : ''}`;
           parts.push({ type: 'text', content: text });
+        } else if (isGift && jewels && !/jewels?/i.test(text)) {
+          text = `${text.trim()} for ${jewels} Jewels`;
+          const textPart = parts.find(p => p.type === 'text');
+          if (textPart) {
+            textPart.content = text;
+          } else {
+            parts.push({ type: 'text', content: text });
+          }
         }
       }
 
       // Check text for sent gifts (e.g. "@heliqx sent Star" or "Suraj sent Vada Pav" or "vidi_1118 sent Gold coin for 10 Jewels" or "sent 50 Jewels")
       let detectedAuthorFromText = null;
-      if (!isGift && text && eventType !== 'subscription' && eventType !== 'moderation') {
+      if (text && eventType !== 'subscription' && eventType !== 'moderation') {
         const detectedGift = detectGiftFromText(text, parts);
         if (detectedGift) {
-          isGift = true;
-          isSystemEvent = true;
-          eventType = 'gift';
-          detectedAuthorFromText = detectedGift.authorFromText;
-          const emotePart = parts.find(p => p.type === 'emote');
-          giftDetails = {
-            name: detectedGift.giftName,
-            jewels: detectedGift.jewels,
-            imageUrl: emotePart?.url || null
-          };
+          if (!isGift) {
+            isGift = true;
+            isSystemEvent = true;
+            eventType = 'gift';
+            const emotePart = parts.find(p => p.type === 'emote');
+            giftDetails = {
+              name: detectedGift.giftName,
+              jewels: detectedGift.jewels,
+              imageUrl: emotePart?.url || null
+            };
+          }
+          if (detectedGift.authorFromText) {
+            detectedAuthorFromText = detectedGift.authorFromText;
+          }
         }
       }
 
@@ -2896,11 +2947,17 @@ export class YoutubeChatClient {
       if (!isModEvent && (rawHandle === 'anon' || !rawHandle) && detectedAuthorFromText) {
         rawHandle = detectedAuthorFromText;
       }
-      const username = isModEvent ? 'System' : rawHandle.toLowerCase().replace(/\s+/g, '');
+      if (!isModEvent && (rawHandle === 'anon' || !rawHandle) && authorChannelId && YOUTUBE_NAME_CACHE.has(authorChannelId)) {
+        rawHandle = YOUTUBE_NAME_CACHE.get(authorChannelId);
+      }
+      const username = isModEvent ? 'System' : rawHandle.replace(/^@+/, '').toLowerCase().replace(/\s+/g, '');
 
-      let displayName = isModEvent ? 'System' : rawHandle;
+      let displayName = isModEvent ? 'System' : rawHandle.replace(/^@+/, '');
       if (!isModEvent && authorChannelId && YOUTUBE_NAME_CACHE.has(authorChannelId)) {
         displayName = YOUTUBE_NAME_CACHE.get(authorChannelId);
+      }
+      if (!isModEvent && authorChannelId && displayName && displayName !== 'anon') {
+        YOUTUBE_NAME_CACHE.set(authorChannelId, displayName);
       }
 
       // If gift event and text begins with author's name, clean up text so username isn't duplicated in UI
@@ -3053,6 +3110,12 @@ export class YoutubeChatClient {
       const color = this.getRandomColor(username);
       // Use highest-quality thumbnail upgraded to 1280px
       const avatar = isModEvent ? null : extractAuthorPhoto(authorCandidates);
+      if (avatar) {
+        if (authorChannelId) YOUTUBE_USER_AVATAR_CACHE.set(authorChannelId, avatar);
+        if (rawHandle && rawHandle !== 'anon') {
+          YOUTUBE_USER_AVATAR_CACHE.set(rawHandle.replace(/^@+/, '').toLowerCase(), avatar);
+        }
+      }
 
       let deleteParams = null;
       let timeoutParams = null;
@@ -3211,69 +3274,141 @@ function normalizeUrl(url) {
 }
 
 export function extractAuthorName(candidates, text) {
+  const getText = (val) => {
+    if (!val) return null;
+    if (typeof val === 'string' && val.trim()) return val.trim();
+    if (typeof val.simpleText === 'string' && val.simpleText.trim()) return val.simpleText.trim();
+    if (typeof val.content === 'string' && val.content.trim()) return val.content.trim();
+    if (typeof val.text === 'string' && val.text.trim()) return val.text.trim();
+    if (Array.isArray(val.runs) && val.runs.length > 0) {
+      const t = val.runs.map(r => r?.text || '').join('').trim();
+      if (t) return t;
+    }
+    return null;
+  };
+
+  const isInvalid = (name) => {
+    if (!name || typeof name !== 'string') return true;
+    const lower = name.toLowerCase().replace(/^@+/, '').trim();
+    return !lower || ['anon', 'someone', 'you', 'system', 'null', 'undefined'].includes(lower);
+  };
+
   for (const cand of candidates) {
     if (!cand || typeof cand !== 'object') continue;
     const subHeader = cand.header?.liveChatPaidGiftHeaderRenderer || 
                       cand.header?.liveChatSponsorshipsHeaderRenderer || 
                       cand.header?.liveChatHeaderRenderer || 
+                      cand.header?.liveChatPaidStickerHeaderRenderer ||
                       cand.header;
     const allCands = subHeader ? [cand, subHeader] : [cand];
 
     for (const c of allCands) {
-      // 1. authorName
-      if (typeof c.authorName === 'string' && c.authorName.trim()) {
-        return c.authorName.trim();
+      // 1. Direct fields
+      const direct = getText(c.authorName) ||
+                     getText(c.author?.name) ||
+                     getText(c.author?.displayName) ||
+                     getText(c.author) ||
+                     getText(c.authorDisplayName) ||
+                     getText(c.authorNameText) ||
+                     getText(c.senderName) ||
+                     getText(c.sender?.name) ||
+                     getText(c.sender?.displayName) ||
+                     getText(c.sender) ||
+                     getText(c.senderDisplayName) ||
+                     getText(c.chatterName) ||
+                     getText(c.userName) ||
+                     getText(c.username);
+      if (direct && !isInvalid(direct)) {
+        return direct;
       }
-      if (c.authorName?.simpleText && typeof c.authorName.simpleText === 'string') {
-        return c.authorName.simpleText.trim();
+
+      // 2. Context Menu & Accessibility labels (e.g. "Chat actions for @墨墨-w8n")
+      const contextLabel = c.contextMenuAccessibility?.accessibilityData?.label ||
+                           c.contextMenuButton?.accessibility?.accessibilityData?.label ||
+                           c.menuEndpoint?.accessibility?.accessibilityData?.label ||
+                           c.overflowMenu?.accessibility?.accessibilityData?.label;
+      if (typeof contextLabel === 'string') {
+        const m = contextLabel.match(/(?:actions|options|menu)\s+for\s+@?([^\s.]+)/i) ||
+                  contextLabel.match(/(?:actions|options)\s+for\s+@?([^\r\n]+)$/i);
+        if (m && m[1] && !isInvalid(m[1])) {
+          return m[1].trim();
+        }
       }
-      if (Array.isArray(c.authorName?.runs) && c.authorName.runs.length > 0) {
-        const t = c.authorName.runs.map(r => r?.text || '').join('').trim();
-        if (t) return t;
+
+      // 3. Message accessibility label (e.g. "@墨墨-w8n sent Gold coin for 10 Jewels")
+      const accessLabel = c.accessibility?.accessibilityData?.label ||
+                          c.accessibilityData?.label;
+      if (typeof accessLabel === 'string') {
+        const cleanAccess = accessLabel.replace(/^(?:\[?\d+:\d+(?:\s*[AP]M)?\]?,?\s*)/i, '').trim();
+        const am = cleanAccess.match(/^(?:@)?([^\s:]+(?:\s+[^\s:]+)*?)\s+(?:sent|gifted|sponsored|joined|bought)\b/i) ||
+                   cleanAccess.match(/^(?:@)?([^\s:]+):/);
+        if (am && am[1] && !isInvalid(am[1])) {
+          return am[1].trim();
+        }
       }
-      // 2. author
-      if (typeof c.author === 'string' && c.author.trim()) {
-        return c.author.trim();
+
+      // 4. Check headerText / primaryText runs for author
+      if (Array.isArray(c.headerText?.runs)) {
+        for (const r of c.headerText.runs) {
+          if (r?.text && r.text.startsWith('@') && !isInvalid(r.text)) {
+            return r.text.trim();
+          }
+        }
       }
-      if (c.author?.displayName && typeof c.author.displayName === 'string') {
-        return c.author.displayName.trim();
-      }
-      if (c.author?.name && typeof c.author.name === 'string') {
-        return c.author.name.trim();
-      }
-      if (c.author?.simpleText && typeof c.author.simpleText === 'string') {
-        return c.author.simpleText.trim();
-      }
-      if (Array.isArray(c.author?.runs) && c.author.runs.length > 0) {
-        const t = c.author.runs.map(r => r?.text || '').join('').trim();
-        if (t) return t;
-      }
-      // 3. authorNameText
-      if (c.authorNameText?.simpleText && typeof c.authorNameText.simpleText === 'string') {
-        return c.authorNameText.simpleText.trim();
-      }
-      if (Array.isArray(c.authorNameText?.runs) && c.authorNameText.runs.length > 0) {
-        const t = c.authorNameText.runs.map(r => r?.text || '').join('').trim();
-        if (t) return t;
-      }
-      // 4. authorDisplayName / chatterName
-      if (typeof c.authorDisplayName === 'string' && c.authorDisplayName.trim()) {
-        return c.authorDisplayName.trim();
-      }
-      if (typeof c.chatterName === 'string' && c.chatterName.trim()) {
-        return c.chatterName.trim();
+      if (Array.isArray(c.primaryText?.runs)) {
+        for (const r of c.primaryText.runs) {
+          if (r?.text && r.text.startsWith('@') && !isInvalid(r.text)) {
+            return r.text.trim();
+          }
+        }
       }
     }
   }
 
+  // Deep recursive visitor across all candidates to catch any nested author/sender/contextMenu
+  for (const cand of candidates) {
+    if (!cand || typeof cand !== 'object') continue;
+    let foundName = null;
+    const visit = (node, depth = 0) => {
+      if (foundName || !node || typeof node !== 'object' || depth > 8) return;
+      if (Array.isArray(node)) {
+        node.forEach(n => visit(n, depth + 1));
+        return;
+      }
+      for (const k of Object.keys(node)) {
+        if (/^(?:authorName|senderName|authorDisplayName|senderDisplayName|chatterName)$/i.test(k)) {
+          const t = getText(node[k]);
+          if (t && !isInvalid(t)) {
+            foundName = t;
+            return;
+          }
+        }
+        if (/^(?:contextMenuAccessibility|accessibility)$/i.test(k)) {
+          const l = node[k]?.accessibilityData?.label;
+          if (typeof l === 'string') {
+            const m = l.match(/(?:actions|options|menu)\s+for\s+@?([^\s.]+)/i) ||
+                      l.replace(/^(?:\[?\d+:\d+(?:\s*[AP]M)?\]?,?\s*)/i, '').match(/^(?:@)?([^\s:]+(?:\s+[^\s:]+)*?)\s+(?:sent|gifted)\b/i);
+            if (m && m[1] && !isInvalid(m[1])) {
+              foundName = m[1].trim();
+              return;
+            }
+          }
+        }
+      }
+      for (const k of Object.keys(node)) {
+        visit(node[k], depth + 1);
+      }
+    };
+    visit(cand);
+    if (foundName) return foundName;
+  }
+
   // Fallback: extract from text if it starts with "@user sent" or "user sent"
   if (text && typeof text === 'string') {
-    const match = text.trim().match(/^(?:@)?([^\s:]+(?:\s+[^\s:]+)*?)\s+(?:sent|gifted)\b/i);
-    if (match && match[1]) {
-      const cand = match[1].trim();
-      if (!['anon', 'someone', 'you'].includes(cand.toLowerCase())) {
-        return cand;
-      }
+    const cleanText = text.replace(/^(?:\[?\d+:\d+(?:\s*[AP]M)?\]?,?\s*)/i, '').trim();
+    const match = cleanText.match(/^(?:@)?([^\s:]+(?:\s+[^\s:]+)*?)\s+(?:sent|gifted)\b/i);
+    if (match && match[1] && !isInvalid(match[1])) {
+      return match[1].trim();
     }
   }
 
@@ -3286,6 +3421,7 @@ export function extractAuthorPhoto(candidates) {
     const subHeader = cand.header?.liveChatPaidGiftHeaderRenderer || 
                       cand.header?.liveChatSponsorshipsHeaderRenderer || 
                       cand.header?.liveChatHeaderRenderer || 
+                      cand.header?.liveChatPaidStickerHeaderRenderer ||
                       cand.header;
     const allCands = subHeader ? [cand, subHeader] : [cand];
 
@@ -3297,7 +3433,16 @@ export function extractAuthorPhoto(candidates) {
                      c.author?.photo?.thumbnails ||
                      c.author?.avatar?.thumbnails ||
                      (c.authorPhoto?.thumbnail ? [c.authorPhoto.thumbnail] : null) ||
-                     c.authorPhoto?.sources;
+                     c.authorPhoto?.sources ||
+                     c.senderPhoto?.thumbnails ||
+                     c.senderThumbnail?.thumbnails ||
+                     c.senderAvatar?.thumbnails ||
+                     c.sender?.thumbnails ||
+                     c.avatar?.thumbnails ||
+                     c.avatarPhoto?.thumbnails ||
+                     c.avatarThumbnail?.thumbnails ||
+                     c.avatarViewModel?.image?.sources;
+
       let url = null;
       if (Array.isArray(thumbs) && thumbs.length > 0) {
         url = thumbs[thumbs.length - 1]?.url || thumbs[0]?.url;
@@ -3315,6 +3460,12 @@ export function extractAuthorPhoto(candidates) {
         url = c.author.photoUrl;
       } else if (typeof c.author?.photo === 'string') {
         url = c.author.photo;
+      } else if (typeof c.senderPhoto === 'string') {
+        url = c.senderPhoto;
+      } else if (typeof c.senderAvatar === 'string') {
+        url = c.senderAvatar;
+      } else if (typeof c.avatar === 'string') {
+        url = c.avatar;
       }
 
       if (url) {
@@ -3330,6 +3481,62 @@ export function extractAuthorPhoto(candidates) {
       }
     }
   }
+
+  // Deep recursive visitor across all candidates to find any user profile picture
+  for (const cand of candidates) {
+    if (!cand || typeof cand !== 'object') continue;
+    let foundPhoto = null;
+    const visit = (node, depth = 0, isAuthorContext = false) => {
+      if (foundPhoto || !node || typeof node !== 'object' || depth > 8) return;
+      if (Array.isArray(node)) {
+        node.forEach(n => visit(n, depth + 1, isAuthorContext));
+        return;
+      }
+
+      for (const k of Object.keys(node)) {
+        const val = node[k];
+        const authorMatch = isAuthorContext || /^(?:author|sender|avatar|user|profilePhoto|authorPhoto)$/i.test(k);
+        
+        if (typeof val === 'string' && val.startsWith('http')) {
+          const norm = normalizeUrl(val);
+          if (norm && (norm.includes('yt3.ggpht.com') || norm.includes('yt4.ggpht.com') || norm.includes('googleusercontent.com'))) {
+            if (!/sticker|pdg|gift|badge|emoji/i.test(norm) && (authorMatch || norm.includes('=s') || norm.includes('/photo'))) {
+              foundPhoto = norm;
+              return;
+            }
+          }
+        }
+
+        visit(val, depth + 1, authorMatch);
+      }
+    };
+    visit(cand);
+    if (foundPhoto) {
+      if (/=s\d+/.test(foundPhoto)) {
+        foundPhoto = foundPhoto.replace(/=s\d+/, '=s1280');
+      } else if (!foundPhoto.includes('=')) {
+        foundPhoto = `${foundPhoto}=s1280`;
+      }
+      return foundPhoto;
+    }
+  }
+
+  // Fallback to global user avatar cache
+  for (const cand of candidates) {
+    if (!cand || typeof cand !== 'object') continue;
+    const channelId = cand.authorExternalChannelId || cand.authorChannelId || cand.channelId;
+    if (channelId && YOUTUBE_USER_AVATAR_CACHE.has(channelId)) {
+      return YOUTUBE_USER_AVATAR_CACHE.get(channelId);
+    }
+    const name = cand.authorName?.simpleText || (typeof cand.authorName === 'string' ? cand.authorName : null);
+    if (name) {
+      const clean = name.toLowerCase().replace(/^@+/, '');
+      if (YOUTUBE_USER_AVATAR_CACHE.has(clean)) {
+        return YOUTUBE_USER_AVATAR_CACHE.get(clean);
+      }
+    }
+  }
+
   return null;
 }
 
@@ -3339,6 +3546,7 @@ export function extractAuthorChannelId(candidates) {
     const subHeader = cand.header?.liveChatPaidGiftHeaderRenderer || 
                       cand.header?.liveChatSponsorshipsHeaderRenderer || 
                       cand.header?.liveChatHeaderRenderer || 
+                      cand.header?.liveChatPaidStickerHeaderRenderer ||
                       cand.header;
     const allCands = subHeader ? [cand, subHeader] : [cand];
 
@@ -3347,14 +3555,45 @@ export function extractAuthorChannelId(candidates) {
                  c.authorChannelId ||
                  c.externalChannelId ||
                  c.channelId ||
+                 c.senderExternalChannelId ||
+                 c.senderChannelId ||
                  c.author?.channelId ||
                  c.author?.externalChannelId ||
-                 c.author?.id;
-      if (typeof id === 'string' && id.trim()) {
+                 c.author?.id ||
+                 c.sender?.channelId ||
+                 c.sender?.externalChannelId ||
+                 c.contextMenuEndpoint?.payload?.browseEndpoint?.browseId ||
+                 c.authorEndpoint?.browseEndpoint?.browseId ||
+                 c.serviceEndpoint?.browseEndpoint?.browseId;
+      if (typeof id === 'string' && /^UC[a-zA-Z0-9_-]{22}$/.test(id.trim())) {
         return id.trim();
       }
     }
   }
+
+  // Deep recursive visitor for channel ID
+  for (const cand of candidates) {
+    if (!cand || typeof cand !== 'object') continue;
+    let foundId = null;
+    const visit = (node, depth = 0) => {
+      if (foundId || !node || typeof node !== 'object' || depth > 8) return;
+      if (Array.isArray(node)) {
+        node.forEach(n => visit(n, depth + 1));
+        return;
+      }
+      for (const k of Object.keys(node)) {
+        const val = node[k];
+        if (typeof val === 'string' && /^UC[a-zA-Z0-9_-]{22}$/.test(val.trim())) {
+          foundId = val.trim();
+          return;
+        }
+        visit(val, depth + 1);
+      }
+    };
+    visit(cand);
+    if (foundId) return foundId;
+  }
+
   return null;
 }
 
