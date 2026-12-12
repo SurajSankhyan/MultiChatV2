@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { X, MessageSquare } from 'lucide-react';
 import PlatformLogo, { DefaultSubscriberBadge, KickGiftedSubsBadge, TwitchDefaultSubscriberBadge } from './PlatformLogo';
 import { parseMessageContent } from '../utils/emotes';
@@ -34,7 +35,7 @@ export default function ThreadModal({
     };
   }, [handleClose]);
 
-  if (!activeMessage) return null;
+  if (!activeMessage || typeof document === 'undefined') return null;
 
   // Traverse up and down to collect all messages in this conversation thread
   const getThreadMessages = () => {
@@ -576,7 +577,7 @@ export default function ThreadModal({
     );
   };
 
-  return (
+  return createPortal(
     <div className={`thread-modal-overlay ${isClosing ? 'closing' : ''}`} onClick={handleClose}>
       <div 
         className={`thread-modal-container ${isClosing ? 'closing' : ''}`} 
@@ -816,6 +817,7 @@ export default function ThreadModal({
           <clipPath id="clip1_KickGiftedSubsBadge"><rect width="24" height="24.5" fill="white" transform="translate(4 4)"></rect></clipPath>
         </defs>
       </svg>
-    </div>
+    </div>,
+    document.body
   );
 }

@@ -197,12 +197,7 @@ export default function ParticlesComponent() {
   return (
     <div
       id="particles-js"
-      className={`
-        w-full h-screen absolute top-0 left-0
-        transition-colors duration-500
-        bg-gradient-to-tr from-[#020202] via-[#08080a] to-[#121215]
-        dark:from-[#000000] dark:via-[#040406] dark:to-[#0a0a0f]
-      `}
+      className="w-full h-screen absolute top-0 left-0 bg-black"
       style={{ zIndex: 0 }}
     />
   );

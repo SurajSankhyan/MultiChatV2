@@ -1,189 +1,78 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { createClient } from '@/utils/supabase/client';
+import React, { useEffect, Suspense } from 'react';
+import Link from 'next/link';
+import { motion } from 'framer-motion';
+import { ArrowLeft, RefreshCw } from 'lucide-react';
+import { GeometricLoader } from '@/components/ui/GeometricLoader';
 
-async function fetchYouTubeChannelClient(providerToken: string, userEmail?: string, fullName?: string) {
-  const emailHandle = userEmail ? userEmail.split('@')[0] : '';
-  const nameHandle = fullName ? fullName.replace(/\s+/g, '').toLowerCase() : '';
-  const candidates = Array.from(new Set([emailHandle, nameHandle])).filter(Boolean);
-
-  for (const candidate of candidates) {
+function AuthErrorContent() {
+  useEffect(() => {
     try {
-      const res = await fetch('/api/youtube/innertube', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'get_channel',
-          handleOrId: candidate
-        })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && data.channelId) {
-          return {
-            channelId: data.channelId,
-            channelName: data.channelName,
-            customHandle: data.customHandle,
-            avatarUrl: data.avatarUrl,
-            views: 0,
-            subscribers: 0
-          };
+      if (typeof window !== 'undefined') {
+        const hash = window.location.hash;
+        if (hash && hash.includes('access_token=')) {
+          const params = new URLSearchParams(hash.substring(1));
+          const accessToken = params.get('access_token');
+          const refreshToken = params.get('refresh_token');
+          if (accessToken) {
+            window.location.replace(`/dashboard?access_token=${encodeURIComponent(accessToken)}${refreshToken ? `&refresh_token=${encodeURIComponent(refreshToken)}` : ''}${hash}`);
+          }
         }
       }
-    } catch (err: any) {
-      console.warn('[YouTube Fetch Client] InnerTube lookup notice:', err.message);
-    }
-  }
-  return null;
+    } catch {}
+  }, []);
+
+  return (
+    <div className="min-h-screen bg-black text-white flex items-center justify-center p-4 selection:bg-white/20">
+      <motion.div
+        initial={{ opacity: 0, y: 16, scale: 0.96 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+        className="w-full max-w-md bg-[#0d0d0d] border border-white/[0.12] rounded-2xl p-8 text-center shadow-[0_24px_60px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.08)]"
+      >
+        <div className="w-16 h-16 mx-auto mb-5 rounded-2xl bg-red-500/10 border border-red-500/25 flex items-center justify-center">
+          <img src="/warning.svg" alt="Authentication Error" className="w-8 h-8 object-contain" />
+        </div>
+
+        <h1 className="text-2xl font-extrabold font-outfit text-white tracking-tight mb-2">
+          Authentication Failed
+        </h1>
+        <p className="text-sm text-zinc-400 leading-relaxed mb-7">
+          We couldn&apos;t complete your Google authentication or session exchange. Please return to login and try again.
+        </p>
+
+        <div className="flex flex-col gap-3">
+          <Link
+            href="/login"
+            className="hover-shimmer-btn w-full h-11 rounded-xl bg-white hover:bg-zinc-200 text-black font-bold text-sm flex items-center justify-center gap-2 transition-all active:scale-95"
+          >
+            <RefreshCw className="w-4 h-4" />
+            Try Sign In Again
+          </Link>
+          <Link
+            href="/"
+            className="w-full h-11 rounded-xl bg-black border border-white/[0.12] hover:border-white/25 text-zinc-300 hover:text-white font-semibold text-sm flex items-center justify-center gap-2 transition-all"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back to Home
+          </Link>
+        </div>
+      </motion.div>
+    </div>
+  );
 }
 
 export default function AuthCodeErrorPage() {
-  const router = useRouter();
-  const [status, setStatus] = useState('Extracting YouTube channel details...');
-
-  useEffect(() => {
-    const handleAuthFallback = async () => {
-      try {
-        const supabase = createClient();
-        
-        // 1. Extract hash fragment from URL
-        const hashParams = new URLSearchParams(window.location.hash.substring(1));
-        const searchParams = new URLSearchParams(window.location.search);
-
-        // 2. Get current session
-        const { data: { session } } = await supabase.auth.getSession();
-
-        const providerToken = hashParams.get('provider_token') || session?.provider_token || hashParams.get('access_token');
-        const rawProviderRefreshToken = hashParams.get('provider_refresh_token') || session?.provider_refresh_token;
-        const providerRefreshToken = (rawProviderRefreshToken && rawProviderRefreshToken.startsWith('1//')) ? rawProviderRefreshToken : null;
-
-        const user = session?.user;
-
-        if (user) {
-          setStatus('Checking existing YouTube channel profile...');
-          const email = user.email || '';
-          const fullName = user.user_metadata?.full_name || user.user_metadata?.name || email.split('@')[0];
-
-          // 1. Fetch existing YouTube row for this user
-          const { data: existingYtRow } = await supabase
-            .from('Youtube')
-            .select('*')
-            .or(`id.eq.${user.id},email.eq.${email}`)
-            .limit(1)
-            .maybeSingle();
-
-          const existingChannelId = existingYtRow?.channel_id;
-          const existingChannelName = existingYtRow?.channel_name;
-          const existingCustomHandle = existingYtRow?.custom_handle;
-          const existingAvatarUrl = existingYtRow?.avatar_url;
-          const existingRefreshToken = existingYtRow?.youtube_refresh_token;
-          const existingCookie = existingYtRow?.youtube_cookie;
-          const existingViews = existingYtRow?.total_views;
-          const existingSubs = existingYtRow?.subscribers;
-
-          const hasFilledChannel = Boolean(
-            (existingChannelId && existingChannelId.trim().length > 0 && !existingChannelId.startsWith('default')) ||
-            (existingCustomHandle && existingCustomHandle.trim().length > 0 && existingCustomHandle !== '@creator') ||
-            (existingCookie && existingCookie.trim().length > 0)
-          );
-          
-          let channelIdVal = existingChannelId || '';
-          let channelNameVal = existingChannelName || fullName;
-          let avatarUrlVal = existingAvatarUrl || user.user_metadata?.avatar_url || user.user_metadata?.picture || '';
-          let customHandleVal = existingCustomHandle || '@' + (email.split('@')[0] || 'creator');
-          let viewsVal = existingViews || 0;
-          let subsVal = existingSubs || 0;
-
-          if (providerToken && !hasFilledChannel) {
-            const ytChannel = await fetchYouTubeChannelClient(providerToken, email, fullName);
-            if (ytChannel) {
-              if (!existingChannelId && ytChannel.channelId) channelIdVal = ytChannel.channelId;
-              if (!existingChannelName && ytChannel.channelName) channelNameVal = ytChannel.channelName;
-              if (!existingAvatarUrl && ytChannel.avatarUrl) avatarUrlVal = ytChannel.avatarUrl;
-              if (!existingCustomHandle && ytChannel.customHandle) customHandleVal = ytChannel.customHandle;
-              if (!existingViews && ytChannel.views) viewsVal = ytChannel.views;
-              if (!existingSubs && ytChannel.subscribers) subsVal = ytChannel.subscribers;
-            }
-          }
-
-          setStatus('Saving to Central Auth Youtube & profiles tables...');
-
-          const payload = {
-            id: existingYtRow?.id || user.id,
-            email: email || existingYtRow?.email || '',
-            channel_id: existingChannelId || channelIdVal,
-            channel_name: existingChannelName || channelNameVal,
-            avatar_url: existingAvatarUrl || avatarUrlVal,
-            total_views: (existingViews !== undefined && existingViews !== null && existingViews > 0) ? existingViews : viewsVal,
-            subscribers: (existingSubs !== undefined && existingSubs !== null && existingSubs > 0) ? existingSubs : subsVal,
-            custom_handle: existingCustomHandle || customHandleVal,
-            youtube_refresh_token: existingRefreshToken || providerRefreshToken || null
-          };
-
-          // 1. Upsert Central Auth 'Youtube' table
-          const { error: ytErr } = await supabase
-            .from('Youtube')
-            .upsert(payload, { onConflict: 'id' });
-
-          if (ytErr) {
-            console.error('[Auth Fallback] Failed saving to Youtube table:', ytErr.message);
-          } else {
-            console.log(`[Auth Fallback] Successfully updated Youtube table (Preserved channel: ${hasFilledChannel})`);
-          }
-
-          // 2. Upsert 'profiles' table
-          try {
-            await supabase
-              .from('profiles')
-              .upsert(payload, { onConflict: 'id' });
-          } catch (e) {}
-        }
-
-        // Redirect back to dashboard
-        router.replace('/dashboard#youtube_connected=true');
-      } catch (err: any) {
-        console.error('[Auth Fallback] Exception:', err.message);
-        router.replace('/dashboard');
-      }
-    };
-
-    handleAuthFallback();
-  }, [router]);
-
   return (
-    <div style={{
-      display: 'flex',
-      flexDirection: 'column',
-      alignItems: 'center',
-      justifyContent: 'center',
-      minHeight: '100vh',
-      backgroundColor: '#0a0b14',
-      color: '#ffffff',
-      fontFamily: 'system-ui, -apple-system, sans-serif'
-    }}>
-      <div style={{
-        padding: '36px 48px',
-        borderRadius: '20px',
-        background: 'rgba(255, 255, 255, 0.04)',
-        border: '1px solid rgba(255, 255, 255, 0.1)',
-        textAlign: 'center',
-        boxShadow: '0 20px 40px rgba(0,0,0,0.5)'
-      }}>
-        <div style={{
-          width: '40px',
-          height: '40px',
-          border: '3px solid rgba(255,255,255,0.1)',
-          borderTopColor: '#10b981',
-          borderRadius: '50%',
-          animation: 'spin 1s linear infinite',
-          margin: '0 auto 20px auto'
-        }} />
-        <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-        <h2 style={{ marginBottom: '8px', fontSize: '20px', fontWeight: 700 }}>Completing YouTube Connection</h2>
-        <p style={{ color: '#a1a1aa', fontSize: '14px' }}>{status}</p>
-      </div>
-    </div>
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-black flex items-center justify-center">
+          <GeometricLoader />
+        </div>
+      }
+    >
+      <AuthErrorContent />
+    </Suspense>
   );
 }

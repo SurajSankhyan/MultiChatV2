@@ -110,20 +110,20 @@ export function InteractiveRobotSpline({ scene, className }: InteractiveRobotSpl
       >
         <div className="relative flex flex-col items-center gap-3 animate-pulse">
           {/* Head */}
-          <div className="w-20 h-16 rounded-[1.5rem] bg-white/5 border border-white/10 flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(0,240,255,0.05)]">
-            <div className="w-3.5 h-2 rounded-full bg-[#00f0ff]/40 shadow-[0_0_8px_rgba(0,240,255,0.4)]" />
-            <div className="w-3.5 h-2 rounded-full bg-[#00f0ff]/40 shadow-[0_0_8px_rgba(0,240,255,0.4)]" />
+          <div className="w-20 h-16 rounded-[1.5rem] bg-[#0d0d0d] border border-white/[0.12] flex items-center justify-center gap-3 shadow-[0_0_30px_rgba(255,255,255,0.04)]">
+            <div className="w-3.5 h-2 rounded-full bg-white/40 shadow-[0_0_8px_rgba(255,255,255,0.35)]" />
+            <div className="w-3.5 h-2 rounded-full bg-white/40 shadow-[0_0_8px_rgba(255,255,255,0.35)]" />
           </div>
           {/* Neck */}
-          <div className="w-3 h-2 bg-white/5 border-x border-white/10" />
+          <div className="w-3 h-2 bg-[#0d0d0d] border-x border-white/[0.12]" />
           {/* Torso */}
-          <div className="w-28 h-24 rounded-[1.5rem] bg-gradient-to-b from-white/5 to-white/0 border border-white/10 flex items-center justify-center relative shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
-            <div className="w-12 h-6 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-[7px] font-black tracking-widest text-[#00f0ff]/40">
+          <div className="w-28 h-24 rounded-[1.5rem] bg-[#0d0d0d] border border-white/[0.12] flex items-center justify-center relative shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+            <div className="w-14 h-6 rounded-lg bg-black border border-white/[0.12] flex items-center justify-center text-[7px] font-black tracking-widest text-white/50">
               3D BOOTING
             </div>
           </div>
           {/* Pedestal Base */}
-          <div className="w-36 h-3 rounded-full bg-white/5 border border-white/10 mt-3 shadow-[0_10px_20px_rgba(0,240,255,0.05)]" />
+          <div className="w-36 h-3 rounded-full bg-[#0d0d0d] border border-white/[0.12] mt-3 shadow-[0_10px_20px_rgba(0,0,0,0.6)]" />
         </div>
       </div>
 

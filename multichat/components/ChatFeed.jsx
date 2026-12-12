@@ -2842,52 +2842,86 @@ export default function ChatFeed({
           <div ref={innerRef} style={{ display: 'flex', flexDirection: 'column', gap: 'inherit', width: '100%' }}>
           {tabFilteredMessages.length === 0 ? (
             <div className="empty-feed-container">
-              <div className="empty-feed-icon-box">
-                <MessageSquare size={32} />
+              <div className="empty-feed-card">
+                <div className="empty-feed-icon-box">
+                  <img
+                    src="/icons/chat.svg"
+                    alt="Chat"
+                    width={46}
+                    height={46}
+                    style={{ width: '46px', height: '46px', objectFit: 'contain', display: 'block' }}
+                  />
+                </div>
+                {activeChannels && activeChannels.filter(ch => ch.enabled).length > 0 ? (
+                  <>
+                    <div className="empty-feed-platforms">
+                      {activeChannels.filter(ch => ch.enabled).slice(0, 5).map(ch => (
+                        <span key={ch.id} className="empty-feed-platform-pill">
+                          <PlatformLogo platform={ch.platform} size={13} />
+                          <span>{ch.displayName || ch.name}</span>
+                        </span>
+                      ))}
+                    </div>
+                    <h2 className="empty-feed-title">Listening for live chat...</h2>
+                    <p className="empty-feed-description">
+                      Connected to {activeChannels.filter(ch => ch.enabled).map(ch => ch.displayName || ch.name).join(', ')}. Live messages, Super Chats, and moderation events will stream here automatically once your broadcast goes live.
+                    </p>
+                    <div className="empty-feed-actions">
+                      <button
+                        type="button"
+                        className="empty-feed-btn primary"
+                        onClick={onConnectChannel}
+                      >
+                        Manage Channels
+                      </button>
+                      <button
+                        type="button"
+                        className="empty-feed-btn secondary"
+                        onClick={onExploreEvents}
+                      >
+                        Explore Events
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="empty-feed-platforms">
+                      <span className="empty-feed-platform-pill">
+                        <PlatformLogo platform="youtube" size={13} />
+                        <span>YouTube</span>
+                      </span>
+                      <span className="empty-feed-platform-pill">
+                        <PlatformLogo platform="kick" size={13} />
+                        <span>Kick</span>
+                      </span>
+                      <span className="empty-feed-platform-pill">
+                        <PlatformLogo platform="twitch" size={13} />
+                        <span>Twitch</span>
+                      </span>
+                    </div>
+                    <h2 className="empty-feed-title">Connect Your Live Stream Chat</h2>
+                    <p className="empty-feed-description">
+                      Stream real-time YouTube, Kick, and Twitch messages, Super Chats, and instant moderation actions in one unified Obsidian dashboard.
+                    </p>
+                    <div className="empty-feed-actions">
+                      <button
+                        type="button"
+                        className="empty-feed-btn primary"
+                        onClick={onConnectChannel}
+                      >
+                        Connect Channel
+                      </button>
+                      <button
+                        type="button"
+                        className="empty-feed-btn secondary"
+                        onClick={onExploreEvents}
+                      >
+                        Explore Events
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
-              {activeChannels && activeChannels.filter(ch => ch.enabled).length > 0 ? (
-                <>
-                  <h2 className="empty-feed-title">Listening for live chat...</h2>
-                  <p className="empty-feed-description">
-                    Connected to {activeChannels.filter(ch => ch.enabled).map(ch => ch.displayName || ch.name).join(', ')}. Live chat messages will stream here automatically once your broadcast begins or viewers chat.
-                  </p>
-                  <div className="empty-feed-actions">
-                    <button 
-                      className="empty-feed-btn primary"
-                      onClick={onConnectChannel}
-                    >
-                      Manage Channels
-                    </button>
-                    <button 
-                      className="empty-feed-btn secondary"
-                      onClick={onExploreEvents}
-                    >
-                      Explore Events
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <h2 className="empty-feed-title">Let's chat away!</h2>
-                  <p className="empty-feed-description">
-                    Your focus workspace is primed for productivity. Connect a channel or start a thread when you're ready to break the quiet.
-                  </p>
-                  <div className="empty-feed-actions">
-                    <button 
-                      className="empty-feed-btn primary"
-                      onClick={onConnectChannel}
-                    >
-                      Connect Channel
-                    </button>
-                    <button 
-                      className="empty-feed-btn secondary"
-                      onClick={onExploreEvents}
-                    >
-                      Explore Events
-                    </button>
-                  </div>
-                </>
-              )}
             </div>
           ) : (
             (() => {
@@ -3222,20 +3256,20 @@ export default function ChatFeed({
           onClick={(e) => e.stopPropagation()}
           style={{
             ...(menuPos?.style || { position: 'fixed', right: '20px', top: '100px' }),
-            width: '240px',
+            width: '248px',
             padding: '16px',
-            backgroundColor: '#18181b',
-            borderRadius: '12px',
+            backgroundColor: '#0d0d0d',
+            borderRadius: '14px',
             border: '1px solid rgba(255, 255, 255, 0.12)',
-            boxShadow: '0 16px 36px rgba(0, 0, 0, 0.85)',
+            boxShadow: '0 24px 60px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.08)',
             zIndex: 99999
           }}
         >
-          <div style={{ fontSize: '15px', fontWeight: '700', color: '#ffffff', marginBottom: '12px' }}>
+          <div style={{ fontSize: '14px', fontWeight: '700', color: '#ffffff', marginBottom: '12px' }}>
             Timeout duration
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '16px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '16px' }}>
             {[
               { label: '10 seconds', value: 10 },
               { label: '60 seconds', value: 60 },
@@ -3251,13 +3285,14 @@ export default function ChatFeed({
                   display: 'flex', 
                   alignItems: 'center', 
                   gap: '8px', 
-                  color: selectedTimeoutDuration === opt.value ? '#ffffff' : '#d4d4d8', 
+                  color: selectedTimeoutDuration === opt.value ? '#ffffff' : '#a1a1aa', 
                   fontSize: '13px', 
                   cursor: 'pointer',
-                  padding: '4px 6px',
-                  borderRadius: '6px',
-                  backgroundColor: selectedTimeoutDuration === opt.value ? 'rgba(59, 130, 246, 0.15)' : 'transparent',
-                  transition: 'background-color 0.15s ease'
+                  padding: '6px 8px',
+                  borderRadius: '8px',
+                  border: selectedTimeoutDuration === opt.value ? '1px solid rgba(255, 255, 255, 0.18)' : '1px solid transparent',
+                  backgroundColor: selectedTimeoutDuration === opt.value ? 'rgba(255, 255, 255, 0.08)' : 'transparent',
+                  transition: 'all 0.15s ease'
                 }}
               >
                 <input 
@@ -3266,7 +3301,7 @@ export default function ChatFeed({
                   value={opt.value} 
                   checked={selectedTimeoutDuration === opt.value}
                   onChange={() => setSelectedTimeoutDuration(opt.value)}
-                  style={{ accentColor: '#3b82f6', cursor: 'pointer' }}
+                  style={{ accentColor: '#ffffff', cursor: 'pointer' }}
                 />
                 <span style={{ fontWeight: selectedTimeoutDuration === opt.value ? '600' : '400' }}>{opt.label}</span>
               </label>
@@ -3281,13 +3316,13 @@ export default function ChatFeed({
                 setMenuPos(null);
               }}
               style={{
-                padding: '8px 16px',
-                borderRadius: '20px',
-                backgroundColor: '#374151',
-                color: '#ffffff',
+                padding: '8px 14px',
+                borderRadius: '10px',
+                backgroundColor: '#000000',
+                color: '#d4d4d8',
                 fontWeight: '600',
-                fontSize: '13px',
-                border: 'none',
+                fontSize: '12.5px',
+                border: '1px solid rgba(255, 255, 255, 0.12)',
                 cursor: 'pointer'
               }}
             >
@@ -3301,12 +3336,12 @@ export default function ChatFeed({
                 setMenuPos(null);
               }}
               style={{
-                padding: '8px 16px',
-                borderRadius: '20px',
-                backgroundColor: '#3b82f6',
-                color: '#ffffff',
-                fontWeight: '600',
-                fontSize: '13px',
+                padding: '8px 14px',
+                borderRadius: '10px',
+                backgroundColor: '#ffffff',
+                color: '#000000',
+                fontWeight: '700',
+                fontSize: '12.5px',
                 border: 'none',
                 cursor: 'pointer'
               }}
@@ -3330,6 +3365,8 @@ export default function ChatFeed({
       {customTipTargetMsg && (
         <CustomTipModal 
           msg={customTipTargetMsg}
+          resolvedAvatarUrl={resolveMessageAvatar(customTipTargetMsg, user)}
+          fallbackAvatarUrl={getDefaultAvatar(customTipTargetMsg.platform, customTipTargetMsg.username, customTipTargetMsg.userId)}
           onClose={() => setCustomTipTargetMsg(null)}
           onConfirm={(options) => {
             if (onHighlightMessage) onHighlightMessage(customTipTargetMsg, options);

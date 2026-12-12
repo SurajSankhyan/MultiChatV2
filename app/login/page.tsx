@@ -1,64 +1,75 @@
 'use client';
 
-import React, { useState, useEffect, Suspense, useRef } from 'react';
+import React, { useState, useEffect, Suspense, useRef, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { createClient } from '@/utils/supabase/client';
-import { Mail, Lock, ArrowRight, Loader2, Eye, EyeOff, User, CheckCircle2, X, MessageSquare, Zap, Globe, ChevronDown } from 'lucide-react';
+import {
+  ArrowRight,
+  Loader2,
+  User,
+  CheckCircle2,
+  X,
+  Globe,
+  ChevronDown,
+} from 'lucide-react';
 import { PortalModal } from '@/components/ui/PortalModal';
+import { PortalToast } from '@/components/ui/PortalToast';
+import { GeometricLoader } from '@/components/ui/GeometricLoader';
+import { BrandLogo } from '@/components/ui/BrandLogo';
 import Link from 'next/link';
 import ParticlesComponent from '@/components/ui/particles-bg';
 import { InteractiveRobotSpline } from '@/components/ui/interactive-3d-robot';
 import { motion, AnimatePresence } from 'framer-motion';
 import './style.css';
 
-// -------------------------------------------------------------
-// COMPREHENSIVE COUNTRIES LIST
-// -------------------------------------------------------------
 const countries = [
-  "Afghanistan", "Albania", "Algeria", "Andorra", "Angola", "Antigua and Barbuda", "Argentina", "Armenia", "Australia", "Austria",
-  "Azerbaijan", "Bahamas", "Bahrain", "Bangladesh", "Barbados", "Belarus", "Belgium", "Belize", "Benin", "Bhutan",
-  "Bolivia", "Bosnia and Herzegovina", "Botswana", "Brazil", "Brunei", "Bulgaria", "Burkina Faso", "Burundi", "Cabo Verde", "Cambodia",
-  "Cameroon", "Canada", "Central African Republic", "Chad", "Chile", "China", "Colombia", "Comoros", "Congo", "Costa Rica",
-  "Croatia", "Cuba", "Cyprus", "Czech Republic", "Denmark", "Djibouti", "Dominica", "Dominican Republic", "Ecuador", "Egypt",
-  "El Salvador", "Equatorial Guinea", "Eritrea", "Estonia", "Eswatini", "Ethiopia", "Fiji", "Finland", "France", "Gabon",
-  "Gambia", "Georgia", "Germany", "Ghana", "Greece", "Grenada", "Guatemala", "Guinea", "Guyana", "Haiti",
-  "Honduras", "Hungary", "Iceland", "India", "Indonesia", "Iran", "Iraq", "Ireland", "Israel", "Italy",
-  "Jamaica", "Japan", "Jordan", "Kazakhstan", "Kenya", "Kiribati", "Kuwait", "Kyrgyzstan", "Laos", "Latvia",
-  "Lebanon", "Lesotho", "Liberia", "Libya", "Liechtenstein", "Lithuania", "Luxembourg", "Madagascar", "Malawi", "Malaysia",
-  "Maldives", "Mali", "Malta", "Mauritania", "Mauritius", "Mexico", "Moldova", "Monaco", "Mongolia", "Montenegro",
-  "Morocco", "Mozambique", "Myanmar", "Namibia", "Nauru", "Nepal", "Netherlands", "New Zealand", "Nicaragua", "Niger",
-  "Nigeria", "North Korea", "North Macedonia", "Norway", "Oman", "Pakistan", "Palau", "Panama", "Papua New Guinea", "Paraguay",
-  "Peru", "Philippines", "Poland", "Portugal", "Qatar", "Romania", "Russia", "Rwanda", "Saint Kitts and Nevis", "Saint Lucia",
-  "Samoa", "San Marino", "Saudi Arabia", "Senegal", "Serbia", "Seychelles", "Sierra Leone", "Singapore", "Slovakia", "Slovenia",
-  "Solomon Islands", "Somalia", "South Africa", "South Korea", "Spain", "Sri Lanka", "Sudan", "Suriname", "Sweden", "Switzerland",
-  "Syria", "Taiwan", "Tajikistan", "Tanzania", "Thailand", "Timor-Leste", "Togo", "Tonga", "Trinidad and Tobago", "Tunisia",
-  "Turkey", "Turkmenistan", "Tuvalu", "Uganda", "Ukraine", "United Arab Emirates", "United Kingdom", "United States", "Uruguay", "Uzbekistan",
-  "Vanuatu", "Vatican City", "Venezuela", "Vietnam", "Yemen", "Zambia", "Zimbabwe"
+  'Afghanistan', 'Albania', 'Algeria', 'Andorra', 'Angola', 'Antigua and Barbuda', 'Argentina', 'Armenia', 'Australia', 'Austria',
+  'Azerbaijan', 'Bahamas', 'Bahrain', 'Bangladesh', 'Barbados', 'Belarus', 'Belgium', 'Belize', 'Benin', 'Bhutan',
+  'Bolivia', 'Bosnia and Herzegovina', 'Botswana', 'Brazil', 'Brunei', 'Bulgaria', 'Burkina Faso', 'Burundi', 'Cabo Verde', 'Cambodia',
+  'Cameroon', 'Canada', 'Central African Republic', 'Chad', 'Chile', 'China', 'Colombia', 'Comoros', 'Congo', 'Costa Rica',
+  'Croatia', 'Cuba', 'Cyprus', 'Czech Republic', 'Denmark', 'Djibouti', 'Dominica', 'Dominican Republic', 'Ecuador', 'Egypt',
+  'El Salvador', 'Equatorial Guinea', 'Eritrea', 'Estonia', 'Eswatini', 'Ethiopia', 'Fiji', 'Finland', 'France', 'Gabon',
+  'Gambia', 'Georgia', 'Germany', 'Ghana', 'Greece', 'Grenada', 'Guatemala', 'Guinea', 'Guyana', 'Haiti',
+  'Honduras', 'Hungary', 'Iceland', 'India', 'Indonesia', 'Iran', 'Iraq', 'Ireland', 'Israel', 'Italy',
+  'Jamaica', 'Japan', 'Jordan', 'Kazakhstan', 'Kenya', 'Kiribati', 'Kuwait', 'Kyrgyzstan', 'Laos', 'Latvia',
+  'Lebanon', 'Lesotho', 'Liberia', 'Libya', 'Liechtenstein', 'Lithuania', 'Luxembourg', 'Madagascar', 'Malawi', 'Malaysia',
+  'Maldives', 'Mali', 'Malta', 'Mauritania', 'Mauritius', 'Mexico', 'Moldova', 'Monaco', 'Mongolia', 'Montenegro',
+  'Morocco', 'Mozambique', 'Myanmar', 'Namibia', 'Nauru', 'Nepal', 'Netherlands', 'New Zealand', 'Nicaragua', 'Niger',
+  'Nigeria', 'North Korea', 'North Macedonia', 'Norway', 'Oman', 'Pakistan', 'Palau', 'Panama', 'Papua New Guinea', 'Paraguay',
+  'Peru', 'Philippines', 'Poland', 'Portugal', 'Qatar', 'Romania', 'Russia', 'Rwanda', 'Saint Kitts and Nevis', 'Saint Lucia',
+  'Samoa', 'San Marino', 'Saudi Arabia', 'Senegal', 'Serbia', 'Seychelles', 'Sierra Leone', 'Singapore', 'Slovakia', 'Slovenia',
+  'Solomon Islands', 'Somalia', 'South Africa', 'South Korea', 'Spain', 'Sri Lanka', 'Sudan', 'Suriname', 'Sweden', 'Switzerland',
+  'Syria', 'Taiwan', 'Tajikistan', 'Tanzania', 'Thailand', 'Timor-Leste', 'Togo', 'Tonga', 'Trinidad and Tobago', 'Tunisia',
+  'Turkey', 'Turkmenistan', 'Tuvalu', 'Uganda', 'Ukraine', 'United Arab Emirates', 'United Kingdom', 'United States', 'Uruguay', 'Uzbekistan',
+  'Vanuatu', 'Vatican City', 'Venezuela', 'Vietnam', 'Yemen', 'Zambia', 'Zimbabwe',
 ];
 
-// -------------------------------------------------------------
-// TYPEWRITER ANIMATION COMPONENT
-// -------------------------------------------------------------
 const TypewriterTitle = ({ isToggled }: { isToggled: boolean }) => {
-  const welcomeVariants = [
-    'Welcome!',                  // English
-    'स्वागत है!',                 // Hindi
-    'স্বাগতম!',                   // Bengali
-    'सुस्वागतम!',                // Marathi
-    'స్వాగతం!',                   // Telugu
-    'நல்வரவு!',                  // Tamil
-    'print("Welcome!")',         // Python
-  ];
+  const welcomeVariants = useMemo(
+    () => [
+      'Welcome!',
+      'स्वागत है!',
+      'স্বাগতম!',
+      'सुस्वागतम!',
+      'స్వాగతం!',
+      'நல்வரவு!',
+      'print("Welcome!")',
+    ],
+    []
+  );
 
-  const welcomeBackVariants = [
-    'Welcome Back!',             // English
-    'फिर से स्वागत है!',          // Hindi
-    'আবার স্বাগতম!',             // Bengali
-    'पुन्हा स्वागत आहे!',         // Marathi
-    'మళ్లీ స్వాగతం!',            // Telugu
-    'மீண்டும் வருக!',             // Tamil
-    'print("Welcome Back!")',    // Python
-  ];
+  const welcomeBackVariants = useMemo(
+    () => [
+      'Welcome Back!',
+      'फिर से स्वागत है!',
+      'আবার স্বাগতম!',
+      'पुन्हा स्वागत आहे!',
+      'మళ్లీ స్వాగతం!',
+      'மீண்டும் வருக!',
+      'print("Welcome Back!")',
+    ],
+    []
+  );
 
   const variants = isToggled ? welcomeVariants : welcomeBackVariants;
   const [currentIdx, setCurrentIdx] = useState(0);
@@ -70,7 +81,6 @@ const TypewriterTitle = ({ isToggled }: { isToggled: boolean }) => {
   const pauseTime = 1500;
 
   useEffect(() => {
-    // Reset to start when toggled state changes
     setCurrentIdx(0);
     setDisplayedText('');
     setIsDeleting(false);
@@ -94,7 +104,6 @@ const TypewriterTitle = ({ isToggled }: { isToggled: boolean }) => {
         setDisplayedText(fullText.substring(0, displayedText.length - 1));
         if (displayedText === '') {
           setIsDeleting(false);
-          // Move to next language variant in loop
           setCurrentIdx((prev) => (prev + 1) % variants.length);
           return;
         }
@@ -116,9 +125,6 @@ const TypewriterTitle = ({ isToggled }: { isToggled: boolean }) => {
   );
 };
 
-// -------------------------------------------------------------
-// PASSWORD STRENGTH HELPER FUNCTION
-// -------------------------------------------------------------
 const getPasswordStrength = (pass: string) => {
   if (!pass) return { score: 0, label: '', color: 'transparent', textColor: 'transparent' };
   let score = 0;
@@ -130,16 +136,25 @@ const getPasswordStrength = (pass: string) => {
 
   if (score <= 2) return { score, label: 'Weak', color: '#ef4444', textColor: '#ef4444' };
   if (score <= 4) return { score, label: 'Medium', color: '#eab308', textColor: '#eab308' };
-  return { score, label: 'Strong', color: '#22c55e', textColor: '#22c55e' };
+  return { score, label: 'Strong', color: '#10b981', textColor: '#10b981' };
 };
-
-// -------------------------------------------------------------
-// MAIN UNIFIED AUTH COMPONENT
-// -------------------------------------------------------------
 
 export interface UnifiedAuthProps {
   initialToggled?: boolean;
 }
+
+const isUserRegistrationComplete = (
+  user: { user_metadata?: Record<string, any> } | null | undefined,
+  existingUser: { username?: string | null } | null | undefined
+) => {
+  const hasMetadataUsername = Boolean(
+    user?.user_metadata?.username && String(user.user_metadata.username).trim()
+  );
+  const hasDbUsername = Boolean(
+    existingUser?.username && String(existingUser.username).trim()
+  );
+  return hasMetadataUsername || hasDbUsername;
+};
 
 const ROBOT_SCENE_URL = 'https://prod.spline.design/PyzDhpQ9E5f1E3MT/scene.splinecode';
 
@@ -148,27 +163,23 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
   const nextParam = searchParams.get('next');
   const redirectUrl = nextParam ? decodeURIComponent(nextParam) : '/dashboard';
   const prefillEmail = searchParams.get('email') || '';
+  const errorParam = searchParams.get('error');
 
-  // Setup / Toggling state
-  const [isToggled, setIsToggled] = useState(initialToggled || !!prefillEmail);
+  const [isToggled, setIsToggled] = useState(!!prefillEmail);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [verifiedEmail, setVerifiedEmail] = useState<string>('');
+  const [isRedirecting, setIsRedirecting] = useState<boolean>(initialToggled && !prefillEmail);
+  const isSignupCompletedRef = useRef(false);
+  const isCancellingRef = useRef(false);
 
-  // Sync state on history push/pop
-  useEffect(() => {
-    const handlePopState = () => {
-      setIsToggled(window.location.pathname === '/signup');
-    };
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
-
-  // Form states - Login
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
-  const [loginError, setLoginError] = useState<string | null>(null);
+  const [loginError, setLoginError] = useState<string | null>(
+    errorParam === 'banned' ? 'This user account has been banned from the system.' : null
+  );
 
-  // Form states - Signup
   const [signupUsername, setSignupUsername] = useState('');
   const [signupEmail, setSignupEmail] = useState(prefillEmail);
   const [signupPassword, setSignupPassword] = useState('');
@@ -178,18 +189,75 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
   const [signupCountry, setSignupCountry] = useState('');
   const [signupLoading, setSignupLoading] = useState(false);
   const [signupError, setSignupError] = useState<string | null>(null);
-  const [signupSuccess, setSignupSuccess] = useState(false);
 
-  // Real-time username validation states
   const [usernameAvailable, setUsernameAvailable] = useState<boolean | null>(null);
   const [checkingUsername, setCheckingUsername] = useState(false);
 
   const [isForgotModalOpen, setIsForgotModalOpen] = useState(false);
-  const [isTyping, setIsTyping] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotLoading, setForgotLoading] = useState(false);
+  const [forgotMessage, setForgotMessage] = useState<string | null>(null);
+  const [forgotError, setForgotError] = useState<string | null>(null);
+  const [resetToastOpen, setResetToastOpen] = useState(false);
 
   const [isCountryDropdownOpen, setIsCountryDropdownOpen] = useState(false);
   const [countrySearch, setCountrySearch] = useState('');
   const countryDropdownRef = useRef<HTMLDivElement>(null);
+
+  const supabase = useMemo(() => createClient(), []);
+
+  const getCleanOrigin = () => {
+    if (typeof window === 'undefined') return '';
+    return window.location.origin.includes('--')
+      ? `${window.location.protocol}//${window.location.origin.split('--')[1]}`
+      : window.location.origin;
+  };
+
+  const navigateWithSession = (
+    target: string,
+    usernameVal: string,
+    sessionObj?: { access_token: string; refresh_token: string } | null
+  ) => {
+    const cleanOrigin = getCleanOrigin();
+    const avatar = (usernameVal || 'S').charAt(0).toUpperCase();
+    const divider = target.includes('?') ? '&' : '?';
+    const finalTarget = `${target}${divider}username=${encodeURIComponent(usernameVal)}&avatar=${encodeURIComponent(avatar)}`;
+    if (target.startsWith('http')) {
+      window.location.href = sessionObj
+        ? `${finalTarget}#access_token=${sessionObj.access_token}&refresh_token=${sessionObj.refresh_token}`
+        : finalTarget;
+    } else {
+      window.location.href = `${cleanOrigin}${finalTarget.startsWith('/') ? '' : '/'}${finalTarget}`;
+    }
+  };
+
+  const handleCancel = async (target: string = '/login') => {
+    if (isCancellingRef.current) return;
+    isCancellingRef.current = true;
+    setSignupLoading(true);
+    try {
+      await fetch('/api/auth/cancel-incomplete', { method: 'POST' }).catch(() => {});
+      await supabase.rpc('delete_current_user');
+    } catch (err) {
+      console.error('Error cancelling incomplete signup:', err);
+    }
+    try {
+      await supabase.auth.signOut();
+    } catch {}
+    window.location.replace(target);
+  };
+
+  useEffect(() => {
+    const handlePopState = () => {
+      if (prefillEmail && !isSignupCompletedRef.current && !isCancellingRef.current) {
+        handleCancel('/login');
+        return;
+      }
+      setIsToggled(!!prefillEmail);
+    };
+    window.addEventListener('popstate', handlePopState, { passive: true });
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [prefillEmail]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -202,93 +270,97 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const [forgotEmail, setForgotEmail] = useState('');
-  const [forgotLoading, setForgotLoading] = useState(false);
-  const [forgotMessage, setForgotMessage] = useState<string | null>(null);
-  const [forgotError, setForgotError] = useState<string | null>(null);
-
-  const handleResetPassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setForgotLoading(true);
-    setForgotError(null);
-    setForgotMessage(null);
-
-    const { error } = await supabase.auth.resetPasswordForEmail(forgotEmail, {
-      redirectTo: `${window.location.origin}/auth/callback?next=/update-password`,
-    });
-
-    if (error) {
-      setForgotError(error.message);
-    } else {
-      setForgotMessage('Password reset link sent to your email!');
-    }
-    setForgotLoading(false);
-  };
-
-  const supabase = createClient();
-
   useEffect(() => {
+    let active = true;
     const checkAuthAndPrefill = async () => {
       if (typeof window === 'undefined') return;
 
       const isSignupPath = window.location.pathname === '/signup';
 
-      if (!isSignupPath) {
-        const { data: { session } } = await supabase.auth.getSession();
-        if (session?.user) {
-          const username = session.user.user_metadata?.username || session.user.email?.split('@')[0] || 'Streamer';
-          const avatar = username.charAt(0).toUpperCase();
-          const cleanOrigin = typeof window !== 'undefined' && window.location.origin.includes('--')
-            ? `${window.location.protocol}//${window.location.origin.split('--')[1]}`
-            : (typeof window !== 'undefined' ? window.location.origin : '');
-          window.location.href = `${cleanOrigin}/dashboard?username=${encodeURIComponent(username)}&avatar=${encodeURIComponent(avatar)}`;
-          return;
-        }
-      } else {
-        if (!prefillEmail) {
-          // 1. Direct visit to /signup with no email query parameter
-          window.location.href = '/login';
-          return;
+      if (isSignupPath && !prefillEmail) {
+        setIsRedirecting(true);
+        window.location.href = `/login${window.location.search}`;
+        return;
+      }
+
+      if (prefillEmail) {
+        setIsToggled(true);
+
+        let user = null;
+        for (let i = 0; i < 15; i++) {
+          const { data } = await supabase.auth.getUser();
+          if (data?.user) {
+            user = data.user;
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 100));
         }
 
-        // 2. We have a prefillEmail in the URL, verify it against the actual logged-in Supabase user session
-        const { data: { user } } = await supabase.auth.getUser();
+        if (!active) return;
+
         if (!user || !user.email || user.email.toLowerCase() !== prefillEmail.toLowerCase()) {
-          // Security violation: user is either not logged in, or has edited the URL email parameter
-          console.warn('URL email query parameter mismatch with authenticated session!');
-          await supabase.auth.signOut();
+          await fetch('/api/auth/cancel-incomplete', { method: 'POST' }).catch(() => {});
+          await supabase.auth.signOut().catch(() => {});
           window.location.href = '/login';
           return;
         }
 
-        // 3. Verify if they have already completed their registration (username is already set)
+        setCurrentUserId(user.id);
+
         const { data: existingUser } = await supabase
           .from('users')
           .select('username')
           .eq('id', user.id)
           .maybeSingle();
 
-        if (existingUser && existingUser.username) {
-          // Registration is already complete! Redirect to overview
-          console.log('User already registered. Redirecting to overview.');
-          const username = existingUser.username;
-          const avatar = username.charAt(0).toUpperCase();
-          const cleanOrigin = typeof window !== 'undefined' && window.location.origin.includes('--')
-            ? `${window.location.protocol}//${window.location.origin.split('--')[1]}`
-            : (typeof window !== 'undefined' ? window.location.origin : '');
-          window.location.href = `${cleanOrigin}/dashboard?username=${encodeURIComponent(username)}&avatar=${encodeURIComponent(avatar)}`;
+        if (isUserRegistrationComplete(user, existingUser)) {
+          const {
+            data: { session },
+          } = await supabase.auth.getSession();
+          const uname = existingUser?.username || user.user_metadata?.username || user.email.split('@')[0] || 'Streamer';
+          navigateWithSession(redirectUrl || '/dashboard', uname, session);
           return;
         }
 
-        // Verification successful, safe to prefill the email input
-        setSignupEmail(prefillEmail);
+        setVerifiedEmail(user.email);
+        setSignupEmail(user.email);
+        if (!window.history.state?.incompleteSignup) {
+          window.history.pushState({ incompleteSignup: true }, '', window.location.href);
+        }
+      } else {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (!active) return;
+
+        const user = session?.user;
+        if (user) {
+          const { data: existingUser } = await supabase
+            .from('users')
+            .select('username')
+            .eq('id', user.id)
+            .maybeSingle();
+
+          if (!isUserRegistrationComplete(user, existingUser)) {
+            await fetch('/api/auth/cancel-incomplete', { method: 'POST' }).catch(() => {});
+            try {
+              await supabase.rpc('delete_current_user');
+            } catch {}
+            await supabase.auth.signOut().catch(() => {});
+          } else {
+            const uname = existingUser?.username || user.user_metadata?.username || user.email?.split('@')[0] || 'Streamer';
+            navigateWithSession(redirectUrl || '/dashboard', uname, session);
+          }
+        }
       }
     };
 
     checkAuthAndPrefill();
-  }, [prefillEmail, supabase]);
+    return () => {
+      active = false;
+    };
+  }, [prefillEmail, redirectUrl, supabase]);
 
-  // Real-time username availability validation (with debounce)
   useEffect(() => {
     if (!signupUsername.trim()) {
       setUsernameAvailable(null);
@@ -297,7 +369,6 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
     }
 
     const trimmed = signupUsername.trim();
-    // Validate format (3-20 alphanumeric, spaces or underscore characters)
     const validFormat = /^[a-zA-Z0-9_ ]{3,20}$/.test(trimmed);
     if (!validFormat) {
       setUsernameAvailable(false);
@@ -308,19 +379,13 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
     setCheckingUsername(true);
     const debounceTimer = setTimeout(async () => {
       try {
-        const { data, error } = await supabase
-          .from('users')
-          .select('username')
-          .ilike('username', trimmed)
-          .limit(1);
-
-        if (error) throw error;
-
-        if (data && data.length > 0) {
-          setUsernameAvailable(false);
-        } else {
-          setUsernameAvailable(true);
+        let query = supabase.from('users').select('id, username').ilike('username', trimmed);
+        if (currentUserId) {
+          query = query.neq('id', currentUserId);
         }
+        const { data, error } = await query.limit(1);
+        if (error) throw error;
+        setUsernameAvailable(!(data && data.length > 0));
       } catch (err) {
         console.error('Error checking username:', err);
       } finally {
@@ -329,94 +394,121 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
     }, 400);
 
     return () => clearTimeout(debounceTimer);
-  }, [signupUsername, supabase]);
+  }, [signupUsername, currentUserId, supabase]);
 
-  // Handlers - Toggle Route
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setForgotLoading(true);
+    setForgotError(null);
+    setForgotMessage(null);
+
+    const { error } = await supabase.auth.resetPasswordForEmail(forgotEmail.trim(), {
+      redirectTo: `${getCleanOrigin()}/auth/callback?next=/update-password`,
+    });
+
+    if (error) {
+      setForgotError(error.message);
+    } else {
+      setForgotMessage('Password reset link sent to your email!');
+      setResetToastOpen(true);
+      setTimeout(() => setResetToastOpen(false), 4500);
+    }
+    setForgotLoading(false);
+  };
+
+  const handleGoogleLogin = async () => {
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: `${getCleanOrigin()}/auth/callback?next=${encodeURIComponent(redirectUrl)}`,
+          queryParams: {
+            prompt: 'select_account',
+          },
+        },
+      });
+      if (error) setLoginError(error.message);
+    } catch (err: any) {
+      setLoginError(err?.message || 'Google login failed to initialize.');
+    }
+  };
+
+  const handleGoogleSignup = async () => {
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: `${getCleanOrigin()}/auth/callback?next=${encodeURIComponent(redirectUrl)}`,
+          queryParams: {
+            prompt: 'select_account',
+          },
+        },
+      });
+      if (error) {
+        setLoginError(error.message);
+        setSignupError(error.message);
+      }
+    } catch (err: any) {
+      const msg = err?.message || 'Google signup failed to initialize.';
+      setLoginError(msg);
+      setSignupError(msg);
+    }
+  };
+
   const handleToggleToSignup = (e: React.MouseEvent) => {
     e.preventDefault();
     if (prefillEmail) return;
-    // Immediately open Google OAuth Signup flow (Account Chooser)
     handleGoogleSignup();
   };
 
-  const handleToggleToSignin = (e: React.MouseEvent) => {
-    e.preventDefault();
-    if (prefillEmail) return;
-    setIsToggled(false);
-    // Reset state values
-    setSignupUsername('');
-    setSignupEmail('');
-    setSignupPassword('');
-    setSignupConfirmPassword('');
-    setSignupCountry('');
-    setIsCountryDropdownOpen(false);
-    setCountrySearch('');
-    setSignupError(null);
-    setLoginEmail('');
-    setLoginPassword('');
-    setLoginError(null);
-    window.history.pushState(null, '', `/login${window.location.search}`);
-  };
-
-  // Handlers - Login Submit
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginLoading(true);
     setLoginError(null);
 
-    // 1. Check if user exists in our 'users' table
     const { data: userExists } = await supabase
       .from('users')
       .select('email')
-      .eq('email', loginEmail.toLowerCase())
-      .single();
+      .eq('email', loginEmail.trim().toLowerCase())
+      .maybeSingle();
 
     if (!userExists) {
-      setLoginError('Create a New Account first');
+      setLoginError('Create a New Account first using Google Sign Up.');
       setLoginLoading(false);
       return;
     }
 
-    // 2. Attempt login
     const { error } = await supabase.auth.signInWithPassword({
-      email: loginEmail,
+      email: loginEmail.trim(),
       password: loginPassword,
     });
 
     if (error) {
-      if (error.message.includes('Invalid login credentials')) {
-        setLoginError('Password is incorrect');
-      } else {
-        setLoginError(error.message);
-      }
+      setLoginError(
+        error.message.includes('Invalid login credentials')
+          ? 'Password is incorrect'
+          : error.message
+      );
       setLoginLoading(false);
-    } else {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session) {
-        const username = session.user?.user_metadata?.username || session.user?.email?.split('@')[0] || 'Streamer';
-        const avatar = username.charAt(0).toUpperCase();
-        const divider = redirectUrl.includes('?') ? '&' : '?';
-        const finalUrl = `${redirectUrl}${divider}username=${encodeURIComponent(username)}&avatar=${encodeURIComponent(avatar)}`;
-        if (redirectUrl.startsWith('http')) {
-          window.location.href = `${finalUrl}#access_token=${session.access_token}&refresh_token=${session.refresh_token}`;
-        } else {
-          const cleanOrigin = getCleanOrigin();
-          window.location.href = `${cleanOrigin}${finalUrl.startsWith('/') ? '' : '/'}${finalUrl}`;
-        }
-      } else {
-        const cleanOrigin = getCleanOrigin();
-        window.location.href = `${cleanOrigin}${redirectUrl.startsWith('/') ? '' : '/'}${redirectUrl}`;
-      }
+      return;
     }
+
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    const uname =
+      session?.user?.user_metadata?.username ||
+      session?.user?.email?.split('@')[0] ||
+      'Streamer';
+    setIsRedirecting(true);
+    navigateWithSession(redirectUrl || '/dashboard', uname, session);
   };
 
-  // Handlers - Signup Submit
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
 
     const trimmedUsername = signupUsername.trim();
-    const validFormat = /^[a-zA-Z0-9_ ]{3,20}$/.test(trimmedUsername);
-    if (!validFormat) {
+    if (!/^[a-zA-Z0-9_ ]{3,20}$/.test(trimmedUsername)) {
       setSignupError('Username must be 3-20 characters (alphanumeric, spaces or underscores)');
       return;
     }
@@ -441,19 +533,22 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
       return;
     }
 
+    const authoritativeEmail = verifiedEmail || prefillEmail;
+    if (!authoritativeEmail) {
+      setSignupError('Please verify your Google account first.');
+      return;
+    }
+
     setSignupLoading(true);
     setSignupError(null);
 
-    // Fallback double check username uniqueness
     try {
-      const { data: existingUser, error: checkError } = await supabase
-        .from('users')
-        .select('username')
-        .ilike('username', trimmedUsername)
-        .limit(1);
-
+      let query = supabase.from('users').select('id, username').ilike('username', trimmedUsername);
+      if (currentUserId) {
+        query = query.neq('id', currentUserId);
+      }
+      const { data: existingUser, error: checkError } = await query.limit(1);
       if (checkError) throw checkError;
-
       if (existingUser && existingUser.length > 0) {
         setSignupError('Username is already taken');
         setSignupLoading(false);
@@ -463,117 +558,52 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
       console.error('Username uniqueness verification failed:', err);
     }
 
-    if (prefillEmail) {
-      // Google OAuth Callback Setup username, password, & country
-      const { error } = await supabase.auth.updateUser({
-        password: signupPassword,
-        data: {
-          username: signupUsername,
-          full_name: signupUsername,
-          country: signupCountry,
-        }
-      });
-
-      if (error) {
-        setSignupError(error.message);
-        setSignupLoading(false);
-        return;
-      }
-
-      const { data: sessionData } = await supabase.auth.getSession();
-      if (sessionData.session?.user) {
-        await supabase.from('users').upsert({
-          id: sessionData.session.user.id,
-          email: prefillEmail,
-          username: signupUsername,
-          country: signupCountry,
-        });
-      }
-
-      const { data: { session } } = await supabase.auth.getSession();
-      const targetUrl = redirectUrl || '/dashboard';
-      if (session) {
-        const username = session.user?.user_metadata?.username || session.user?.email?.split('@')[0] || 'Streamer';
-        const avatar = username.charAt(0).toUpperCase();
-        const divider = targetUrl.includes('?') ? '&' : '?';
-        const finalUrl = `${targetUrl}${divider}username=${encodeURIComponent(username)}&avatar=${encodeURIComponent(avatar)}`;
-        if (targetUrl.startsWith('http')) {
-          window.location.href = `${finalUrl}#access_token=${session.access_token}&refresh_token=${session.refresh_token}`;
-        } else {
-          window.location.href = finalUrl;
-        }
-      } else {
-        window.location.href = targetUrl;
-      }
-      return;
-    }
-
-    // Manual Signup
-    const { error } = await supabase.auth.signUp({
-      email: signupEmail,
+    const { error } = await supabase.auth.updateUser({
       password: signupPassword,
-      options: {
-        data: {
-          username: signupUsername,
-          full_name: signupUsername,
-          country: signupCountry,
-        },
-        emailRedirectTo: `${getCleanOrigin()}/auth/callback?next=${encodeURIComponent(redirectUrl)}`,
-      }
+      data: {
+        username: trimmedUsername,
+        full_name: trimmedUsername,
+        country: signupCountry,
+      },
     });
 
     if (error) {
       setSignupError(error.message);
       setSignupLoading(false);
-    } else {
-      setSignupSuccess(true);
-      setSignupLoading(false);
+      return;
     }
-  };
 
-  const getCleanOrigin = () => {
-    if (typeof window === 'undefined') return '';
-    return window.location.origin;
-  };
+    await supabase.auth.refreshSession();
 
-  // Google OAuth Login
-  const handleGoogleLogin = async () => {
-    await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: {
-        redirectTo: `${getCleanOrigin()}/auth/callback?next=${encodeURIComponent(redirectUrl)}`,
-        queryParams: {
-          prompt: 'select_account',
-        }
-      },
-    });
-  };
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
 
-  // Google OAuth Signup
-  const handleGoogleSignup = async () => {
-    await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: {
-        redirectTo: `${getCleanOrigin()}/auth/callback?next=${encodeURIComponent(redirectUrl)}`,
-        queryParams: {
-          prompt: 'select_account',
-        }
-      },
-    });
-  };
-
-  const handleCancel = async () => {
-    try {
-      // Call Postgres function to delete the user's auth account
-      await supabase.rpc('delete_current_user');
-    } catch (err) {
-      console.error('Error deleting user on cancel:', err);
+    if (session?.user) {
+      const avatarUrl =
+        session.user.user_metadata?.avatar_url || session.user.user_metadata?.picture || null;
+      const { error: upsertError } = await supabase.from('users').upsert({
+        id: session.user.id,
+        email: authoritativeEmail,
+        username: trimmedUsername,
+        country: signupCountry,
+        ...(avatarUrl ? { avatar_url: avatarUrl } : {}),
+      });
+      if (upsertError) {
+        setSignupError(upsertError.message);
+        setSignupLoading(false);
+        return;
+      }
     }
-    await supabase.auth.signOut();
-    window.location.href = '/login';
+
+    isSignupCompletedRef.current = true;
+    setIsRedirecting(true);
+    navigateWithSession(redirectUrl || '/dashboard', trimmedUsername, session);
   };
 
-  const isPasswordRevealed = (isToggled && (showSignupPassword || showSignupConfirmPassword)) || (!isToggled && showLoginPassword);
+  const isPasswordRevealed =
+    (isToggled && (showSignupPassword || showSignupConfirmPassword)) ||
+    (!isToggled && showLoginPassword);
 
   const lastRealMousePosRef = useRef({ x: 0, y: 0 });
   const currentSimulatedPosRef = useRef({ x: 0, y: 0 });
@@ -581,56 +611,44 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
   const transitionFramesRef = useRef(0);
   const prevPasswordRevealedRef = useRef(isPasswordRevealed);
 
-  // Keep track of the last real mouse position
   useEffect(() => {
     if (typeof window === 'undefined') return;
-
     const updateRealMousePos = (e: MouseEvent) => {
-      // @ts-ignore
+      // @ts-expect-error simulated event flag
       if (e.isSimulated) return;
       lastRealMousePosRef.current = { x: e.clientX, y: e.clientY };
     };
-
     window.addEventListener('mousemove', updateRealMousePos, { passive: true });
     window.addEventListener('pointermove', updateRealMousePos, { passive: true });
-
     return () => {
       window.removeEventListener('mousemove', updateRealMousePos);
       window.removeEventListener('pointermove', updateRealMousePos);
     };
   }, []);
 
-  // Set frame counter to interpolate back smoothly when password is hidden back
   useEffect(() => {
     if (prevPasswordRevealedRef.current && !isPasswordRevealed) {
-      transitionFramesRef.current = 20; // 20 frames (around 330ms) of smooth pan back
+      transitionFramesRef.current = 20;
     }
     prevPasswordRevealedRef.current = isPasswordRevealed;
   }, [isPasswordRevealed]);
 
-  // Coordinated look-at target interpolation loop
   useEffect(() => {
     if (typeof window === 'undefined') return;
-
     let rafId: number;
     let isMounted = true;
-
-    // Cache elements once at the start of the effect to avoid layout thrashing in requestAnimationFrame
     let welcomeEl = document.querySelector('.left-panel-welcome') as HTMLElement | null;
     let canvas = document.querySelector('.spline-embed canvas') as HTMLCanvasElement | null;
 
-    // Initialize current simulated position to screen center or current real position
     if (currentSimulatedPosRef.current.x === 0 && currentSimulatedPosRef.current.y === 0) {
-      currentSimulatedPosRef.current = { 
-        x: lastRealMousePosRef.current.x || window.innerWidth / 2, 
-        y: lastRealMousePosRef.current.y || window.innerHeight / 2 
+      currentSimulatedPosRef.current = {
+        x: lastRealMousePosRef.current.x || window.innerWidth / 2,
+        y: lastRealMousePosRef.current.y || window.innerHeight / 2,
       };
     }
 
     const animate = () => {
       if (!isMounted) return;
-
-      // Lazy check in case they weren't loaded on mount
       if (!canvas) canvas = document.querySelector('.spline-embed canvas');
       if (!welcomeEl) welcomeEl = document.querySelector('.left-panel-welcome');
 
@@ -644,21 +662,15 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
           targetY = rect.top + rect.height / 2;
         }
 
-        // Smoothly ease current coordinates towards the target coordinates (spring damping)
         const dx = targetX - currentSimulatedPosRef.current.x;
         const dy = targetY - currentSimulatedPosRef.current.y;
-        
-        // Faster interpolation speed when looking back to the cursor
         const easeSpeed = isPasswordRevealed ? 0.08 : 0.18;
         currentSimulatedPosRef.current.x += dx * easeSpeed;
         currentSimulatedPosRef.current.y += dy * easeSpeed;
 
-        // If password is revealed, we always simulate.
-        // If password is hidden, we simulate only during the active transition frames.
         let shouldSimulate = isPasswordRevealed;
-
         if (!isPasswordRevealed && transitionFramesRef.current > 0) {
-          transitionFramesRef.current--;
+          transitionFramesRef.current -= 1;
           shouldSimulate = true;
         }
 
@@ -677,25 +689,20 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
             bubbles: true,
             cancelable: true,
           });
-
-          // @ts-ignore
+          // @ts-expect-error internal simulation flag
           fakeMouseEvent.isSimulated = true;
-          // @ts-ignore
+          // @ts-expect-error internal simulation flag
           fakePointerEvent.isSimulated = true;
 
           canvas.dispatchEvent(fakeMouseEvent);
           canvas.dispatchEvent(fakePointerEvent);
-          
-          // Only queue next frame if we are active
           rafId = requestAnimationFrame(animate);
         }
       } else {
-        // If canvas is not found yet (lazy loading), check again on next frame
         rafId = requestAnimationFrame(animate);
       }
     };
 
-    // Only start the loop if password is revealed or if we are actively transitioning
     if (isPasswordRevealed || transitionFramesRef.current > 0) {
       rafId = requestAnimationFrame(animate);
     }
@@ -706,65 +713,68 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
     };
   }, [isPasswordRevealed]);
 
-  // Intercept real mouse movements to prevent snap back
   useEffect(() => {
     if (typeof window === 'undefined') return;
-
     const handleMoveCapture = (e: MouseEvent) => {
-      // @ts-ignore
+      // @ts-expect-error simulated event flag
       if (e.isSimulated) return;
-
-      // Block real movements if password is revealed or if we are still interpolating back
       if (isPasswordRevealed || isInterpolatingRef.current) {
         e.stopImmediatePropagation();
         e.preventDefault();
       }
     };
-
     window.addEventListener('mousemove', handleMoveCapture, true);
     window.addEventListener('pointermove', handleMoveCapture, true);
-
     return () => {
       window.removeEventListener('mousemove', handleMoveCapture, true);
       window.removeEventListener('pointermove', handleMoveCapture, true);
     };
   }, [isPasswordRevealed]);
 
+  if (isRedirecting) {
+    return (
+      <div className="min-h-screen bg-black flex items-center justify-center">
+        <GeometricLoader />
+      </div>
+    );
+  }
+
   return (
     <div className="auth-page-container">
       <ParticlesComponent />
 
       <div className={`auth-wrapper ${isToggled ? 'toggled' : ''}`}>
-
         {/* Left Column: 3D Spline Robot Panel */}
         <div className="left-spline-panel">
-          {/* Logo */}
-          <Link href="/" className="left-panel-logo flex items-center gap-2 group relative z-30 select-none">
-            <div className="relative">
-              <div className="absolute inset-0 bg-primary blur-md opacity-50 group-hover:opacity-100 transition-opacity" />
-              <Zap className="w-7 h-7 text-primary fill-primary relative z-10" />
-            </div>
-            <span className="text-xl font-black text-white tracking-tight">
-              Bunny <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary to-blue-400">Sank</span>
-            </span>
+          <Link
+            href="/"
+            onClick={(e) => {
+              if (prefillEmail && !isSignupCompletedRef.current) {
+                e.preventDefault();
+                handleCancel('/');
+              }
+            }}
+            className="left-panel-logo group relative z-30 select-none"
+          >
+            <BrandLogo />
           </Link>
 
-          {/* Welcome typewriter text */}
           <div className="left-panel-welcome relative z-10 max-w-sm">
             <TypewriterTitle isToggled={isToggled} />
           </div>
 
-          {/* Spline 3D Robot - absolute positioned, fills panel */}
           <InteractiveRobotSpline
             scene={ROBOT_SCENE_URL}
             className={`spline-embed ${isPasswordRevealed ? 'looking-away' : ''}`}
           />
         </div>
 
-        {/* Right Column Forms */}
         {/* Sign In Credentials Panel */}
         <div className="credentials-panel signin">
           <div className="credentials-panel-content">
+            <Link href="/" className="mb-5 min-[1025px]:hidden inline-flex items-center slide-element">
+              <BrandLogo />
+            </Link>
             <h2 className="slide-element">Login</h2>
             <form onSubmit={handleLogin}>
               <div className="field-wrapper slide-element">
@@ -774,13 +784,11 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
                   placeholder=" "
                   value={loginEmail}
                   onChange={(e) => setLoginEmail(e.target.value)}
-                  onFocus={() => setIsTyping(true)}
-                  onBlur={() => setIsTyping(false)}
                   className={loginEmail ? 'has-value' : ''}
                   disabled={loginLoading}
                 />
                 <label>Email Address</label>
-                <Mail className="input-icon w-5 h-5" />
+                <img src="/email-white.svg" alt="" className="input-icon w-[18px] h-[18px] object-contain" />
               </div>
 
               <div className="field-wrapper slide-element">
@@ -790,8 +798,6 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
                   placeholder=" "
                   value={loginPassword}
                   onChange={(e) => setLoginPassword(e.target.value)}
-                  onFocus={() => setIsTyping(true)}
-                  onBlur={() => setIsTyping(false)}
                   className={loginPassword ? 'has-value' : ''}
                   disabled={loginLoading}
                 />
@@ -801,18 +807,23 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
                   onClick={() => setShowLoginPassword(!showLoginPassword)}
                   className="password-toggle-btn"
                   disabled={loginLoading}
+                  aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
                 >
-                  {showLoginPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  <img
+                    src={showLoginPassword ? '/eye-off.svg' : '/eye.svg'}
+                    alt=""
+                    className="w-[18px] h-[18px] object-contain"
+                  />
                 </button>
-                <Lock className="input-icon w-5 h-5" />
+                <img src="/lock-white.svg" alt="" className="input-icon w-5 h-5 object-contain" />
               </div>
 
               <div className="slide-element forgot-password-wrapper">
                 <button
                   type="button"
                   onClick={() => setIsForgotModalOpen(true)}
-                  className="text-xs font-semibold text-primary hover:underline"
-                  style={{ background: 'transparent', border: 'none', cursor: 'pointer' }}
+                  className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                  style={{ background: 'transparent', border: 'none' }}
                   disabled={loginLoading}
                 >
                   Forgot Password?
@@ -820,31 +831,34 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
               </div>
 
               {loginError && (
-                <div className="p-3 bg-error/10 border border-error/20 rounded-xl text-error text-xs font-bold text-center mt-3 slide-element">
+                <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs font-bold text-center mt-3 slide-element">
                   {loginError}
                 </div>
               )}
 
               <div className="field-wrapper slide-element button-field">
-                <motion.button 
+                <motion.button
                   whileTap={{ scale: loginLoading ? 1 : 0.98 }}
-                  className="submit-button group" 
-                  type="submit" 
+                  className="submit-button group"
+                  type="submit"
                   disabled={loginLoading}
                 >
                   {loginLoading ? <Loader2 className="animate-spin w-5 h-5" /> : 'Sign In'}
-                  {!loginLoading && <ArrowRight size={18} className="transition-transform duration-300 group-hover:translate-x-1" />}
+                  {!loginLoading && (
+                    <ArrowRight
+                      size={18}
+                      className="transition-transform duration-300 group-hover:translate-x-1"
+                    />
+                  )}
                 </motion.button>
               </div>
 
-              {/* Premium Divider */}
               <div className="slide-element divider-wrapper">
-                <div className="divider-line"></div>
+                <div className="divider-line" />
                 <span>or</span>
-                <div className="divider-line"></div>
+                <div className="divider-line" />
               </div>
 
-              {/* Google fast action button */}
               <div className="slide-element">
                 <motion.button
                   whileTap={{ scale: loginLoading ? 1 : 0.98 }}
@@ -853,184 +867,213 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
                   className="google-button"
                   disabled={loginLoading}
                 >
-                  <svg className="w-5 h-5" viewBox="0 0 24 24">
-                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" />
-                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.66l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
-                  </svg>
+                  <img src="/ic-google.svg" alt="Google" className="w-5 h-5 object-contain" />
                   <span>Google Account</span>
                 </motion.button>
               </div>
 
               <div className="switch-link slide-element">
-                <p>Don't have an account? <a href="/signup" onClick={handleToggleToSignup} className={`register-trigger ${loginLoading ? 'pointer-events-none opacity-50' : ''}`}>Sign Up</a></p>
+                <p>
+                  Don&apos;t have an account?{' '}
+                  <a
+                    href="/signup"
+                    onClick={handleToggleToSignup}
+                    className={`register-trigger ${loginLoading ? 'pointer-events-none opacity-50' : ''}`}
+                  >
+                    Sign Up
+                  </a>
+                </p>
               </div>
             </form>
           </div>
         </div>
 
-        {/* Sign Up Credentials Panel */}
+        {/* Sign Up Credentials Panel (Opened after Google OAuth verification) */}
         <div className="credentials-panel signup">
           <div className="credentials-panel-content">
+            <Link
+              href="/"
+              onClick={(e) => {
+                if (prefillEmail && !isSignupCompletedRef.current) {
+                  e.preventDefault();
+                  handleCancel('/');
+                }
+              }}
+              className="mb-5 min-[1025px]:hidden inline-flex items-center slide-element"
+            >
+              <BrandLogo />
+            </Link>
             <h2 className="slide-element">Register</h2>
-            {signupSuccess ? (
-              <div className="text-center space-y-4 py-4 slide-element" style={{ zIndex: 10 }}>
-                <div className="w-16 h-16 bg-green/10 rounded-full flex items-center justify-center mx-auto border border-green/20 shadow-[0_0_30px_rgba(34,197,94,0.15)]">
-                  <CheckCircle2 className="text-green w-8 h-8" />
-                </div>
-                <div className="space-y-2">
-                  <h3 className="text-xl font-bold">Verify Email</h3>
-                  <p className="text-text-muted text-xs font-medium leading-relaxed">
-                    We've sent a verification link to <span className="text-white font-bold">{signupEmail}</span>. Please check your inbox.
-                  </p>
-                </div>
-                <button
-                  onClick={handleToggleToSignin}
-                  className="text-xs font-black text-primary hover:underline uppercase tracking-widest mt-4"
-                  style={{ background: 'transparent', border: 'none', cursor: 'pointer' }}
-                >
-                  Back to Sign In
-                </button>
-              </div>
-            ) : (
-              <form onSubmit={handleSignup}>
-                <div className="field-wrapper slide-element">
-                  <input
-                    type="text"
-                    required
-                    placeholder=" "
-                    value={signupUsername}
-                    onChange={(e) => setSignupUsername(e.target.value)}
-                    onFocus={() => setIsTyping(true)}
-                    onBlur={() => setIsTyping(false)}
-                    className={`${signupUsername ? 'has-value' : ''} pr-14`}
-                    disabled={signupLoading}
-                    autoComplete="off"
-                  />
-                  <label>Unique Username</label>
-                  <div className="absolute top-1/2 right-12 -translate-y-1/2 flex items-center pointer-events-none z-10">
-                    {signupUsername.trim() !== '' && !/^[a-zA-Z0-9_ ]{3,20}$/.test(signupUsername.trim()) && (
-                      <span className="text-[9px] font-bold text-error uppercase tracking-wider bg-error/10 px-1.5 py-0.5 rounded border border-error/20">Invalid</span>
+            <p className="text-zinc-400 text-xs text-center font-medium mt-1 mb-2 slide-element">
+              Complete your MultiChat creator profile
+            </p>
+
+            <form onSubmit={handleSignup}>
+              <div className="field-wrapper slide-element">
+                <input
+                  type="text"
+                  required
+                  placeholder=" "
+                  value={signupUsername}
+                  onChange={(e) => setSignupUsername(e.target.value)}
+                  className={`${signupUsername ? 'has-value' : ''} pr-14`}
+                  disabled={signupLoading}
+                />
+                <label>Unique Username</label>
+                <div className="absolute top-1/2 right-12 -translate-y-1/2 flex items-center pointer-events-none z-10">
+                  {signupUsername.trim() !== '' &&
+                    !/^[a-zA-Z0-9_ ]{3,20}$/.test(signupUsername.trim()) && (
+                      <span className="text-[9px] font-bold text-red-400 uppercase tracking-wider bg-red-500/10 px-1.5 py-0.5 rounded border border-red-500/20">
+                        Invalid
+                      </span>
                     )}
-                    {signupUsername.trim() !== '' && /^[a-zA-Z0-9_ ]{3,20}$/.test(signupUsername.trim()) && (
+                  {signupUsername.trim() !== '' &&
+                    /^[a-zA-Z0-9_ ]{3,20}$/.test(signupUsername.trim()) && (
                       <>
-                        {checkingUsername && <Loader2 className="animate-spin w-4 h-4 text-[#00F0FF]/60" />}
+                        {checkingUsername && (
+                          <Loader2 className="animate-spin w-4 h-4 text-white/60" />
+                        )}
                         {!checkingUsername && usernameAvailable === true && (
-                          <span className="text-[9px] font-bold text-green uppercase tracking-wider bg-green/10 px-1.5 py-0.5 rounded border border-green/20">Available</span>
+                          <span className="text-[9px] font-bold text-emerald-400 uppercase tracking-wider bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
+                            Available
+                          </span>
                         )}
                         {!checkingUsername && usernameAvailable === false && (
-                          <span className="text-[9px] font-bold text-error uppercase tracking-wider bg-error/10 px-1.5 py-0.5 rounded border border-error/20">Taken</span>
+                          <span className="text-[9px] font-bold text-red-400 uppercase tracking-wider bg-red-500/10 px-1.5 py-0.5 rounded border border-red-500/20">
+                            Taken
+                          </span>
                         )}
                       </>
                     )}
-                  </div>
-                  <User className="input-icon w-5 h-5" />
                 </div>
+                <User className="input-icon w-5 h-5" />
+              </div>
 
-                <div className="field-wrapper slide-element">
-                  <input
-                    type="email"
-                    required
-                    placeholder=" "
-                    value={signupEmail}
-                    onChange={(e) => setSignupEmail(e.target.value)}
-                    onFocus={() => setIsTyping(true)}
-                    onBlur={() => setIsTyping(false)}
-                    className={`${signupEmail ? 'has-value' : ''} ${prefillEmail ? 'opacity-50 cursor-not-allowed' : ''}`}
-                    disabled={signupLoading || !!prefillEmail}
-                    autoComplete="off"
+              <div className="field-wrapper slide-element">
+                <input
+                  type="email"
+                  required
+                  readOnly
+                  disabled
+                  tabIndex={-1}
+                  aria-readonly="true"
+                  placeholder=" "
+                  value={verifiedEmail || prefillEmail || signupEmail}
+                  className={`${verifiedEmail || prefillEmail || signupEmail ? 'has-value' : ''} opacity-70 cursor-not-allowed select-none`}
+                  autoComplete="off"
+                />
+                <label>Google Email (Verified)</label>
+                <img src="/email-white.svg" alt="" className="input-icon w-[18px] h-[18px] object-contain" />
+              </div>
+
+              <div className="field-wrapper slide-element">
+                <input
+                  type={showSignupPassword ? 'text' : 'password'}
+                  required
+                  placeholder=" "
+                  value={signupPassword}
+                  onChange={(e) => setSignupPassword(e.target.value)}
+                  className={signupPassword ? 'has-value' : ''}
+                  disabled={signupLoading}
+                  autoComplete="new-password"
+                />
+                <label>Create Password</label>
+                <button
+                  type="button"
+                  onClick={() => setShowSignupPassword(!showSignupPassword)}
+                  className="password-toggle-btn"
+                  disabled={signupLoading}
+                  aria-label={showSignupPassword ? 'Hide password' : 'Show password'}
+                >
+                  <img
+                    src={showSignupPassword ? '/eye-off.svg' : '/eye.svg'}
+                    alt=""
+                    className="w-[18px] h-[18px] object-contain"
                   />
-                  <label>Gmail Address</label>
-                  <Mail className="input-icon w-5 h-5" />
-                </div>
+                </button>
+                <img src="/lock-white.svg" alt="" className="input-icon w-5 h-5 object-contain" />
+              </div>
 
-                <div className="field-wrapper slide-element">
-                  <input
-                    type={showSignupPassword ? 'text' : 'password'}
-                    required
-                    placeholder=" "
-                    value={signupPassword}
-                    onChange={(e) => setSignupPassword(e.target.value)}
-                    onFocus={() => setIsTyping(true)}
-                    onBlur={() => setIsTyping(false)}
-                    className={signupPassword ? 'has-value' : ''}
-                    disabled={signupLoading}
-                    autoComplete="new-password"
+              <div className="field-wrapper slide-element">
+                <input
+                  type={showSignupConfirmPassword ? 'text' : 'password'}
+                  required
+                  placeholder=" "
+                  value={signupConfirmPassword}
+                  onChange={(e) => setSignupConfirmPassword(e.target.value)}
+                  className={signupConfirmPassword ? 'has-value' : ''}
+                  disabled={signupLoading}
+                  autoComplete="new-password"
+                />
+                <label>Confirm Password</label>
+                <button
+                  type="button"
+                  onClick={() => setShowSignupConfirmPassword(!showSignupConfirmPassword)}
+                  className="password-toggle-btn"
+                  disabled={signupLoading}
+                  aria-label={showSignupConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                >
+                  <img
+                    src={showSignupConfirmPassword ? '/eye-off.svg' : '/eye.svg'}
+                    alt=""
+                    className="w-[18px] h-[18px] object-contain"
                   />
-                  <label>Create Password</label>
-                  <button
-                    type="button"
-                    onClick={() => setShowSignupPassword(!showSignupPassword)}
-                    className="password-toggle-btn"
-                    disabled={signupLoading}
-                  >
-                    {showSignupPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                  <Lock className="input-icon w-5 h-5" />
-                </div>
+                </button>
+                <img src="/lock-white.svg" alt="" className="input-icon w-5 h-5 object-contain" />
+              </div>
 
-                <div className="field-wrapper slide-element">
-                  <input
-                    type={showSignupConfirmPassword ? 'text' : 'password'}
-                    required
-                    placeholder=" "
-                    value={signupConfirmPassword}
-                    onChange={(e) => setSignupConfirmPassword(e.target.value)}
-                    onFocus={() => setIsTyping(true)}
-                    onBlur={() => setIsTyping(false)}
-                    className={signupConfirmPassword ? 'has-value' : ''}
-                    disabled={signupLoading}
-                    autoComplete="new-password"
+              <div className="field-wrapper select-field slide-element" ref={countryDropdownRef}>
+                <div
+                  onClick={() =>
+                    !signupLoading && setIsCountryDropdownOpen(!isCountryDropdownOpen)
+                  }
+                  className={`custom-dropdown-trigger ${signupCountry ? 'has-value' : ''} ${
+                    isCountryDropdownOpen ? 'active' : ''
+                  }`}
+                >
+                  <span className="dropdown-value">{signupCountry}</span>
+                  <label className="dropdown-label">Select Country</label>
+                  <ChevronDown
+                    className={`chevron-icon w-4 h-4 transition-transform duration-300 ${
+                      isCountryDropdownOpen ? 'rotate-180' : ''
+                    }`}
                   />
-                  <label>Confirm Password</label>
-                  <button
-                    type="button"
-                    onClick={() => setShowSignupConfirmPassword(!showSignupConfirmPassword)}
-                    className="password-toggle-btn"
-                    disabled={signupLoading}
-                  >
-                    {showSignupConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                  <Lock className="input-icon w-5 h-5" />
+                  <Globe className="input-icon w-5 h-5" />
                 </div>
 
-                <div className="field-wrapper select-field slide-element" ref={countryDropdownRef}>
-                  <div
-                    onClick={() => !signupLoading && setIsCountryDropdownOpen(!isCountryDropdownOpen)}
-                    className={`custom-dropdown-trigger ${signupCountry ? 'has-value' : ''} ${isCountryDropdownOpen ? 'active' : ''}`}
-                  >
-                    <span className="dropdown-value">{signupCountry}</span>
-                    <label className="dropdown-label">Select Country</label>
-                    <ChevronDown className={`chevron-icon w-4 h-4 transition-transform duration-300 ${isCountryDropdownOpen ? 'rotate-180' : ''}`} />
-                    <Globe className="input-icon w-5 h-5" />
-                  </div>
-                  
-                  <AnimatePresence>
-                    {isCountryDropdownOpen && (
-                      <motion.div
-                        initial={{ opacity: 0, y: -10, scale: 0.95 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: -10, scale: 0.95 }}
-                        transition={{ duration: 0.15 }}
-                        className="custom-dropdown-popover"
-                      >
-                        <div className="search-wrapper">
-                          <input
-                            type="text"
-                            placeholder="Search country..."
-                            value={countrySearch}
-                            onChange={(e) => setCountrySearch(e.target.value)}
-                            autoFocus
-                            onClick={(e) => e.stopPropagation()}
-                          />
-                        </div>
-                        <div className="dropdown-options-list">
-                          {countries.filter(c => c.toLowerCase().includes(countrySearch.toLowerCase())).length > 0 ? (
-                            countries.filter(c => c.toLowerCase().includes(countrySearch.toLowerCase())).map((country) => (
+                <AnimatePresence>
+                  {isCountryDropdownOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -10, scale: 0.95 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -10, scale: 0.95 }}
+                      transition={{ duration: 0.15 }}
+                      className="custom-dropdown-popover"
+                    >
+                      <div className="search-wrapper">
+                        <input
+                          type="text"
+                          placeholder="Search country..."
+                          value={countrySearch}
+                          onChange={(e) => setCountrySearch(e.target.value)}
+                          autoFocus
+                          onClick={(e) => e.stopPropagation()}
+                        />
+                      </div>
+                      <div className="dropdown-options-list">
+                        {countries.filter((c) =>
+                          c.toLowerCase().includes(countrySearch.toLowerCase())
+                        ).length > 0 ? (
+                          countries
+                            .filter((c) =>
+                              c.toLowerCase().includes(countrySearch.toLowerCase())
+                            )
+                            .map((country) => (
                               <div
                                 key={country}
-                                className={`dropdown-option-item ${signupCountry === country ? 'selected' : ''}`}
+                                className={`dropdown-option-item ${
+                                  signupCountry === country ? 'selected' : ''
+                                }`}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   setSignupCountry(country);
@@ -1041,119 +1084,100 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
                                 {country}
                               </div>
                             ))
-                          ) : (
-                            <div className="no-options-found">No countries found</div>
-                          )}
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
+                        ) : (
+                          <div className="no-options-found">No countries found</div>
+                        )}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
 
-                {/* Password Strength Meter */}
-                {signupPassword && (
-                  <div className="mt-2 space-y-1.5 slide-element select-none" style={{ width: '100%' }}>
-                    <div className="flex justify-between items-center text-[9px] font-bold uppercase tracking-wider">
-                      <span className="text-text-muted">Strength</span>
-                      <span style={{ color: getPasswordStrength(signupPassword).textColor }}>{getPasswordStrength(signupPassword).label}</span>
-                    </div>
-                    <div className="flex gap-1 h-1 w-full bg-white/5 rounded-full overflow-hidden">
-                      <div 
-                        className="h-full transition-all duration-300 rounded-full" 
-                        style={{ 
-                          width: '33.33%', 
-                          backgroundColor: getPasswordStrength(signupPassword).score >= 1 ? getPasswordStrength(signupPassword).color : 'transparent' 
-                        }} 
-                      />
-                      <div 
-                        className="h-full transition-all duration-300 rounded-full" 
-                        style={{ 
-                          width: '33.33%', 
-                          backgroundColor: getPasswordStrength(signupPassword).score >= 3 ? getPasswordStrength(signupPassword).color : 'transparent' 
-                        }} 
-                      />
-                      <div 
-                        className="h-full transition-all duration-300 rounded-full" 
-                        style={{ 
-                          width: '33.33%', 
-                          backgroundColor: getPasswordStrength(signupPassword).score >= 5 ? getPasswordStrength(signupPassword).color : 'transparent' 
-                        }} 
-                      />
-                    </div>
+              {signupPassword && (
+                <div className="mt-2 space-y-1.5 slide-element select-none w-full">
+                  <div className="flex justify-between items-center text-[9px] font-bold uppercase tracking-wider">
+                    <span className="text-zinc-400">Strength</span>
+                    <span style={{ color: getPasswordStrength(signupPassword).textColor }}>
+                      {getPasswordStrength(signupPassword).label}
+                    </span>
                   </div>
-                )}
-
-                {signupError && (
-                  <div className="p-3 bg-error/10 border border-error/20 rounded-xl text-error text-xs font-bold text-center mt-3 slide-element">
-                    {signupError}
+                  <div className="flex gap-1 h-1 w-full bg-white/5 rounded-full overflow-hidden">
+                    <div
+                      className="h-full transition-all duration-300 rounded-full"
+                      style={{
+                        width: '33.33%',
+                        backgroundColor:
+                          getPasswordStrength(signupPassword).score >= 1
+                            ? getPasswordStrength(signupPassword).color
+                            : 'transparent',
+                      }}
+                    />
+                    <div
+                      className="h-full transition-all duration-300 rounded-full"
+                      style={{
+                        width: '33.33%',
+                        backgroundColor:
+                          getPasswordStrength(signupPassword).score >= 3
+                            ? getPasswordStrength(signupPassword).color
+                            : 'transparent',
+                      }}
+                    />
+                    <div
+                      className="h-full transition-all duration-300 rounded-full"
+                      style={{
+                        width: '33.33%',
+                        backgroundColor:
+                          getPasswordStrength(signupPassword).score >= 5
+                            ? getPasswordStrength(signupPassword).color
+                            : 'transparent',
+                      }}
+                    />
                   </div>
-                )}
-
-                <div className="field-wrapper slide-element button-field">
-                  <motion.button 
-                    whileTap={{ scale: signupLoading || checkingUsername || usernameAvailable === false ? 1 : 0.98 }}
-                    className="submit-button group" 
-                    type="submit" 
-                    disabled={signupLoading || checkingUsername || usernameAvailable === false}
-                  >
-                    {signupLoading ? <Loader2 className="animate-spin w-5 h-5" /> : (prefillEmail ? 'Complete Setup' : 'Create Account')}
-                    {!signupLoading && <ArrowRight size={18} className="transition-transform duration-300 group-hover:translate-x-1" />}
-                  </motion.button>
                 </div>
+              )}
 
-                {prefillEmail && (
-                  <button
-                    type="button"
-                    onClick={handleCancel}
-                    className="w-full py-2 text-sm text-text-muted hover:text-white transition-colors font-semibold flex items-center justify-center gap-2 mt-2"
-                    style={{ background: 'transparent', border: 'none', cursor: 'pointer' }}
-                    disabled={signupLoading}
-                  >
-                    <X size={14} /> Cancel & Sign Out
-                  </button>
-                )}
+              {signupError && (
+                <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs font-bold text-center mt-4 slide-element">
+                  {signupError}
+                </div>
+              )}
 
-                {!prefillEmail && (
-                  <>
-                    {/* Premium Divider */}
-                    <div className="slide-element divider-wrapper">
-                      <div className="divider-line"></div>
-                      <span>or</span>
-                      <div className="divider-line"></div>
-                    </div>
+              <div className="field-wrapper slide-element button-field">
+                <motion.button
+                  whileTap={{ scale: signupLoading ? 1 : 0.98 }}
+                  className="submit-button group"
+                  type="submit"
+                  disabled={signupLoading}
+                >
+                  {signupLoading ? (
+                    <Loader2 className="animate-spin w-5 h-5" />
+                  ) : (
+                    'Complete Registration'
+                  )}
+                  {!signupLoading && (
+                    <ArrowRight
+                      size={18}
+                      className="transition-transform duration-300 group-hover:translate-x-1"
+                    />
+                  )}
+                </motion.button>
+              </div>
 
-                    {/* Google fast action button */}
-                    <div className="slide-element">
-                      <motion.button
-                        whileTap={{ scale: signupLoading || checkingUsername ? 1 : 0.98 }}
-                        type="button"
-                        onClick={handleGoogleSignup}
-                        className="google-button"
-                        disabled={signupLoading || checkingUsername}
-                      >
-                        <svg className="w-5 h-5" viewBox="0 0 24 24">
-                          <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                          <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                          <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" />
-                          <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.66l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
-                        </svg>
-                        <span>Google Account</span>
-                      </motion.button>
-                    </div>
-
-                    <div className="switch-link slide-element">
-                      <p>Already have an account? <a href="/login" onClick={handleToggleToSignin} className={`login-trigger ${signupLoading ? 'pointer-events-none opacity-50' : ''}`}>Sign In</a></p>
-                    </div>
-                  </>
-                )}
-              </form>
-            )}
+              <button
+                type="button"
+                onClick={() => handleCancel('/login')}
+                disabled={signupLoading}
+                className="text-xs font-bold text-zinc-400 uppercase tracking-widest hover:text-white transition-colors mt-5 mx-auto block cursor-pointer"
+                style={{ background: 'transparent', border: 'none' }}
+              >
+                Cancel Signup
+              </button>
+            </form>
           </div>
         </div>
-
       </div>
 
-      {/* Forgot Password Modal */}
+      {/* Portaled Reset Password Modal */}
       <PortalModal
         isOpen={isForgotModalOpen}
         onClose={() => {
@@ -1162,86 +1186,123 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
           setForgotMessage(null);
           setForgotEmail('');
         }}
-        className="max-w-sm"
+        className="max-w-[420px]"
       >
-        <div className="credentials-panel-content max-w-sm w-full">
-          <div className="text-center space-y-4">
-            <div className="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mx-auto border border-primary/20 shadow-[0_0_30px_rgba(0,229,255,0.1)]">
-              <Lock className="text-primary w-8 h-8" />
-            </div>
-            <div className="space-y-1">
-              <h3 className="text-2xl font-black text-white">Reset Password</h3>
-              <p className="text-text-muted text-xs font-medium leading-relaxed">
-                Enter your email address and we'll send you a secure link to reset your password.
-              </p>
-            </div>
+        <div className="credentials-panel-content reset-modal-card relative w-full">
+          <button
+            type="button"
+            aria-label="Close modal"
+            onClick={() => {
+              setIsForgotModalOpen(false);
+              setForgotError(null);
+              setForgotMessage(null);
+              setForgotEmail('');
+            }}
+            className="absolute top-5 right-5 w-8 h-8 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+          >
+            <X size={16} />
+          </button>
 
-            <form onSubmit={handleResetPassword} className="space-y-4 text-left">
-              <div className="field-wrapper">
-                <input
-                  type="email"
-                  required
-                  placeholder=" "
-                  value={forgotEmail}
-                  onChange={(e) => setForgotEmail(e.target.value)}
-                  className={forgotEmail ? 'has-value' : ''}
-                  disabled={forgotLoading}
-                />
-                <label>Email Address</label>
-                <Mail className="input-icon w-5 h-5" />
-              </div>
-
-              {forgotError && (
-                <div className="p-3 bg-error/10 border border-error/20 rounded-xl text-error text-xs font-bold text-center">
-                  {forgotError}
-                </div>
-              )}
-
-              {forgotMessage && (
-                <div className="p-3 bg-green/10 border border-green/20 rounded-xl text-green text-xs font-bold text-center">
-                  {forgotMessage}
-                </div>
-              )}
-
-              <div className="field-wrapper button-field">
-                <motion.button 
-                  whileTap={{ scale: forgotLoading ? 1 : 0.98 }}
-                  className="submit-button group" 
-                  type="submit" 
-                  disabled={forgotLoading}
-                >
-                  {forgotLoading ? <Loader2 className="animate-spin w-5 h-5" /> : 'Send Reset Link'}
-                  {!forgotLoading && <ArrowRight size={18} className="transition-transform duration-300 group-hover:translate-x-1" />}
-                </motion.button>
-              </div>
-            </form>
-
-            <button
-              onClick={() => {
-                setIsForgotModalOpen(false);
-                setForgotError(null);
-                setForgotMessage(null);
-                setForgotEmail('');
-              }}
-              className="text-xs font-black text-text-muted uppercase tracking-widest hover:text-white transition-colors mt-2"
-              style={{ background: 'transparent', border: 'none', cursor: 'pointer' }}
-            >
-              Cancel
-            </button>
+          <div className="text-center">
+            <img
+              src="/lock-white.svg"
+              alt="Reset Password"
+              className="w-16 h-16 mx-auto mb-4 object-contain"
+            />
+            <h3 className="text-2xl font-extrabold font-outfit tracking-tight text-white">
+              Reset Password
+            </h3>
+            <p className="text-zinc-400 text-xs font-medium leading-relaxed mt-2 max-w-[300px] mx-auto">
+              Enter your email address and we&apos;ll send you a secure link to reset your password.
+            </p>
           </div>
+
+          <form onSubmit={handleResetPassword} className="w-full text-left mt-2">
+            <div className="field-wrapper">
+              <input
+                type="email"
+                required
+                autoFocus
+                placeholder=" "
+                value={forgotEmail}
+                onChange={(e) => setForgotEmail(e.target.value)}
+                className={forgotEmail ? 'has-value' : ''}
+                disabled={forgotLoading}
+              />
+              <label>Email Address</label>
+              <img src="/email-white.svg" alt="" className="input-icon w-[18px] h-[18px] object-contain" />
+            </div>
+
+            {forgotError && (
+              <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs font-bold text-center mt-4">
+                {forgotError}
+              </div>
+            )}
+
+            {forgotMessage && (
+              <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-400 text-xs font-bold text-center mt-4 flex items-center justify-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{forgotMessage}</span>
+              </div>
+            )}
+
+            <div className="field-wrapper button-field">
+              <motion.button
+                whileTap={{ scale: forgotLoading ? 1 : 0.98 }}
+                className="submit-button group"
+                type="submit"
+                disabled={forgotLoading}
+              >
+                {forgotLoading ? (
+                  <Loader2 className="animate-spin w-5 h-5" />
+                ) : (
+                  'Send Reset Link'
+                )}
+                {!forgotLoading && (
+                  <ArrowRight
+                    size={18}
+                    className="transition-transform duration-300 group-hover:translate-x-1"
+                  />
+                )}
+              </motion.button>
+            </div>
+          </form>
+
+          <button
+            type="button"
+            onClick={() => {
+              setIsForgotModalOpen(false);
+              setForgotError(null);
+              setForgotMessage(null);
+              setForgotEmail('');
+            }}
+            className="text-xs font-bold text-zinc-400 uppercase tracking-widest hover:text-white transition-colors mt-5 mx-auto block cursor-pointer"
+            style={{ background: 'transparent', border: 'none' }}
+          >
+            Cancel
+          </button>
         </div>
       </PortalModal>
+
+      <PortalToast
+        isVisible={resetToastOpen}
+        title="Reset Email Sent"
+        message="Check your inbox for the password recovery link."
+        variant="success"
+      />
     </div>
   );
 }
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={
-      <div className="min-h-screen bg-[#050505] flex items-center justify-center">
-        <Loader2 className="w-10 h-10 text-primary animate-spin" />
-      </div>
-    }>
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-black flex items-center justify-center">
+          <GeometricLoader />
+        </div>
+      }
+    >
       <UnifiedAuth initialToggled={false} />
     </Suspense>
   );

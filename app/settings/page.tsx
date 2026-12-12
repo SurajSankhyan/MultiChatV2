@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { GeometricLoader } from '@/components/ui/GeometricLoader';
 
 export default function SettingsRedirect() {
   const router = useRouter();
@@ -11,8 +12,8 @@ export default function SettingsRedirect() {
   }, [router]);
 
   return (
-    <div className="min-h-screen bg-[#020202] flex items-center justify-center">
-      <p className="text-slate-400 text-sm select-none">Opening Settings...</p>
+    <div className="min-h-screen bg-black flex items-center justify-center">
+      <GeometricLoader label="Opening Settings..." />
     </div>
   );
 }

@@ -235,7 +235,7 @@ export default function ChatInput({
             <TooltipTrigger asChild>
               <button 
                 type="button" 
-                className="setting-btn capsule-setting-btn"
+                className="capsule-setting-btn"
                 onClick={onToggleSettings}
                 disabled={isSending}
                 aria-label="Settings"
@@ -244,7 +244,7 @@ export default function ChatInput({
               </button>
             </TooltipTrigger>
             <TooltipContent side="top">
-              Preferences
+              Settings
             </TooltipContent>
           </Tooltip>
 
@@ -263,7 +263,7 @@ export default function ChatInput({
                 disabled={isSending}
               >
                 {currentChannel.platform === 'global' ? (
-                  <Globe size={15} style={{ color: 'var(--accent-color, #00ffff)' }} />
+                  <Globe size={15} style={{ color: '#ffffff' }} />
                 ) : (
                   <PlatformLogo platform={currentChannel.platform} isShorts={currentChannelIsShorts} size={15} />
                 )}
@@ -287,7 +287,7 @@ export default function ChatInput({
                         setIsTargetDropdownOpen(false);
                       }}
                     >
-                      <Globe size={13} style={{ color: 'var(--accent-color, #00ffff)', marginRight: '8px' }} />
+                      <Globe size={13} style={{ color: '#ffffff', marginRight: '8px' }} />
                       <span>Global ({connectedChannels.length} Connected)</span>
                     </button>
                     {activeChannels.map((ch, idx) => {
@@ -341,7 +341,7 @@ export default function ChatInput({
         </div>
 
         {/* 3. Text Area Form */}
-        <form onSubmit={handleSend} style={{ display: 'flex', flex: 1, position: 'relative', alignItems: 'center' }}>
+        <form onSubmit={handleSend} style={{ display: 'flex', flex: 1, position: 'relative', alignItems: 'center', minWidth: 0 }}>
           <input 
             className="capsule-text-input"
             placeholder={placeholderText}
@@ -477,7 +477,7 @@ export default function ChatInput({
                     setIsActionsOpen(false);
                   }}
                 >
-                  <TrashIcon size={14} style={{ marginRight: '8px', opacity: 0.8 }} />
+                  <TrashIcon size={14} style={{ marginRight: '8px' }} />
                   Clear Chat
                 </button>
               </motion.div>

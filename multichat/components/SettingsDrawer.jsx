@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Sliders, X, Copy, Check, Plus, Trash2, Tv, Loader2, Info, ExternalLink, ShieldAlert, Key, Gem, User } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import PlatformLogo from './PlatformLogo';
 import AnimatedDropdown from './ui/animated-dropdown';
 import PairingCodeModal from './PairingCodeModal';
+import { PortalModal } from '@/components/ui/PortalModal';
 import {
   AppearanceIcon,
   SettingsIcon,
@@ -14,6 +16,127 @@ import {
   CrownIcon,
   UserIcon
 } from './CustomIcons';
+
+const getFilledRangeStyle = (value, min, max, extra = {}) => {
+  const numMin = Number(min);
+  const numMax = Number(max);
+  const numVal = Number(value);
+  const pct =
+    numMax > numMin
+      ? Math.max(0, Math.min(100, ((numVal - numMin) / (numMax - numMin)) * 100))
+      : 0;
+  return { ...extra, '--range-progress': `${pct}%` };
+};
+
+function SuggestiveInput({
+  suggestions = [],
+  value = '',
+  placeholder = '',
+  disabled = false,
+  onFocus,
+  onBlur,
+  containerStyle,
+  overlayLeft = '14px',
+  overlayRight = '14px',
+  overlayFontSize = '13.5px',
+  ...inputProps
+}) {
+  const [typedHint, setTypedHint] = useState('');
+  const [isFocused, setIsFocused] = useState(false);
+
+  useEffect(() => {
+    if (value || isFocused || disabled || !suggestions.length) {
+      setTypedHint('');
+      return;
+    }
+
+    let phraseIndex = 0;
+    let charIndex = 0;
+    let deleting = false;
+    let timeoutId;
+
+    const tick = () => {
+      const current = suggestions[phraseIndex] || placeholder || '';
+      if (!deleting) {
+        charIndex++;
+        setTypedHint(current.slice(0, charIndex));
+        if (charIndex >= current.length) {
+          deleting = true;
+          timeoutId = setTimeout(tick, 1800);
+          return;
+        }
+        timeoutId = setTimeout(tick, 55);
+      } else {
+        charIndex--;
+        setTypedHint(current.slice(0, charIndex));
+        if (charIndex <= 0) {
+          deleting = false;
+          phraseIndex = (phraseIndex + 1) % suggestions.length;
+          timeoutId = setTimeout(tick, 320);
+          return;
+        }
+        timeoutId = setTimeout(tick, 28);
+      }
+    };
+
+    timeoutId = setTimeout(tick, 200);
+    return () => clearTimeout(timeoutId);
+  }, [value, isFocused, disabled, placeholder, suggestions.join('|')]);
+
+  const showOverlay = !value && !isFocused && !disabled && suggestions.length > 0;
+
+  return (
+    <div style={{ position: 'relative', flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', ...containerStyle }}>
+      <input
+        {...inputProps}
+        value={value}
+        disabled={disabled}
+        placeholder={isFocused || disabled || suggestions.length === 0 ? placeholder : ''}
+        onFocus={(e) => {
+          setIsFocused(true);
+          if (onFocus) onFocus(e);
+        }}
+        onBlur={(e) => {
+          setIsFocused(false);
+          if (onBlur) onBlur(e);
+        }}
+      />
+      {showOverlay && (
+        <div
+          aria-hidden="true"
+          style={{
+            pointerEvents: 'none',
+            position: 'absolute',
+            left: overlayLeft,
+            right: overlayRight,
+            top: 0,
+            bottom: 0,
+            display: 'flex',
+            alignItems: 'center',
+            fontSize: overlayFontSize,
+            color: '#71717a',
+            overflow: 'hidden',
+            whiteSpace: 'nowrap',
+            userSelect: 'none',
+          }}
+        >
+          <span>{typedHint}</span>
+          <span
+            className="animate-pulse"
+            style={{
+              display: 'inline-block',
+              width: '1px',
+              height: '14px',
+              backgroundColor: '#a1a1aa',
+              marginLeft: '2px',
+              flexShrink: 0,
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
 
 const TelevisionIcon = ({ size = 16, className, style }) => (
   <svg 
@@ -194,7 +317,8 @@ export default function SettingsDrawer({
   onUnblockUser,
   youtubeShortsChannels = new Set(),
   initialTab = 'appearance',
-  user
+  user,
+  onLogout
 }) {
   const [activeTab, setActiveTab] = useState(initialTab);
   const [appearanceSubtab, setAppearanceSubtab] = useState('display');
@@ -291,6 +415,41 @@ export default function SettingsDrawer({
   }, [isOpen, initialTab]);
   
   const [isClosing, setIsClosing] = useState(false);
+  const [isKickDisconnectModalOpen, setIsKickDisconnectModalOpen] = useState(false);
+
+  const confirmKickDisconnect = async () => {
+    setIsKickDisconnectModalOpen(false);
+    try {
+      const { asSupabase } = await import('@/lib/supabase');
+      const { data: { session } } = await asSupabase.auth.getSession();
+      const uId = session?.user?.id;
+      const uEmail = session?.user?.email;
+
+      if (uId || uEmail) {
+        const conds = [];
+        if (uId) conds.push(`id.eq.${uId}`);
+        if (uEmail) conds.push(`email.eq.${uEmail}`);
+        await asSupabase.from('Kick').update({
+          is_connected: false,
+          updated_at: new Date().toISOString()
+        }).or(conds.join(','));
+      }
+    } catch (e) {}
+
+    localStorage.setItem('prochat_kick_disconnected', 'true');
+    localStorage.removeItem('prochat_kick_auth_token');
+    localStorage.removeItem('prochat_kick_username');
+    document.cookie = 'prochat_kick_auth_token=; path=/; max-age=0';
+    document.cookie = 'prochat_kick_username=; path=/; max-age=0';
+
+    try {
+      const channels = JSON.parse(localStorage.getItem('prochat_channels') || '[]');
+      const updatedChannels = channels.filter(ch => ch.platform !== 'kick');
+      localStorage.setItem('prochat_channels', JSON.stringify(updatedChannels));
+    } catch (e) {}
+
+    window.location.reload();
+  };
 
   const handleClose = React.useCallback(() => {
     setIsClosing(true);
@@ -312,7 +471,7 @@ export default function SettingsDrawer({
   }, [handleClose]);
 
   // Local state for channel form
-  const [platform, setPlatform] = useState('twitch');
+  const [platform, setPlatform] = useState('youtube');
   const [channelName, setChannelName] = useState('');
   const [isValidating, setIsValidating] = useState(false);
   const [validationError, setValidationError] = useState('');
@@ -458,21 +617,33 @@ export default function SettingsDrawer({
   };
 
   const [highlightCopied, setHighlightCopied] = useState(false);
+  const testSampleIdxRef = useRef(0);
+
+  const buildHighlightOverlayConfig = () => ({
+    overlayType: settings.highlightOverlayType || 'classic',
+    showPlatformLogo: !!settings.highlightShowPlatformLogo,
+    showOnlyFirstName: !!settings.highlightFirstNameOnly,
+    authorBgColor: settings.highlightAuthorBgColor || '#ffa500',
+    authorTextColor: settings.highlightAuthorTextColor || '#222222',
+    commentBgColor: settings.highlightCommentBgColor || '#222222',
+    commentTextColor: settings.highlightCommentTextColor || '#ffffff',
+    authorAvatarBorderColor: settings.highlightAuthorBgColor || settings.highlightAuthorAvatarBorderColor || '#ffa500',
+    autoHideSeconds: settings.overlayFadeTime !== undefined ? settings.overlayFadeTime : 10,
+    fontFamily: settings.fontFamily || 'inherit',
+    ytSuperchatUseTierColors: settings.ytSuperchatUseTierColors !== undefined ? !!settings.ytSuperchatUseTierColors : true,
+    ytSuperchatAutoTrigger: settings.ytSuperchatAutoTrigger !== undefined ? !!settings.ytSuperchatAutoTrigger : true,
+    ytSuperchatMaxVisible: settings.ytSuperchatMaxVisible || 3,
+    ytSuperchatWidth: settings.ytSuperchatWidth || 440,
+    ytSuperchatRadius: settings.ytSuperchatRadius !== undefined ? settings.ytSuperchatRadius : 12,
+    ytSuperchatHeaderBg: settings.ytSuperchatHeaderBg || '#1565C0',
+    ytSuperchatHeaderColor: settings.ytSuperchatHeaderColor || '#ffffff',
+    ytSuperchatBodyBg: settings.ytSuperchatBodyBg || '#1E88E5',
+    ytSuperchatBodyColor: settings.ytSuperchatBodyColor || '#ffffff',
+  });
 
   const getHighlightOverlayUrl = () => {
     if (typeof window === 'undefined') return '';
-    const origin = window.location.origin;
-    const params = new URLSearchParams();
-    params.append('mode', 'highlight');
-    if (settings.highlightShowPlatformLogo) params.append('showSocialLogo', 'true');
-    if (settings.highlightAuthorBgColor && settings.highlightAuthorBgColor !== '#ffa500') params.append('authorBg', settings.highlightAuthorBgColor);
-    if (settings.highlightAuthorTextColor && settings.highlightAuthorTextColor !== '#222222') params.append('authorColor', settings.highlightAuthorTextColor);
-    if (settings.highlightCommentBgColor && settings.highlightCommentBgColor !== '#222222') params.append('commentBg', settings.highlightCommentBgColor);
-    if (settings.highlightCommentTextColor && settings.highlightCommentTextColor !== '#ffffff') params.append('commentColor', settings.highlightCommentTextColor);
-    if (settings.highlightFirstNameOnly) params.append('firstNameOnly', 'true');
-    if (settings.fontFamily) params.append('fontFamily', settings.fontFamily);
-    if (settings.overlayFadeTime !== undefined) params.append('autoHideSeconds', settings.overlayFadeTime);
-    return `${origin}/overlay?${params.toString()}`;
+    return `${window.location.origin}/overlay?mode=highlight`;
   };
 
   const handleCopyHighlightUrl = () => {
@@ -482,32 +653,117 @@ export default function SettingsDrawer({
   };
 
   const handleTestHighlight = () => {
+    const sampleVariants = [
+      {
+        displayName: user?.username || 'BunnySank',
+        username: 'bunnysank',
+        platform: 'youtube',
+        donationAmount: '₹500',
+        amountValue: 500,
+        isSuperChat: true,
+        isMembership: false,
+        text: '🔥 Stream Highlight Overlay is connected and looking crisp on stream!',
+      },
+      {
+        displayName: 'AlexPlays',
+        username: 'alexplays',
+        platform: 'youtube',
+        donationAmount: '₹2000',
+        amountValue: 2000,
+        isSuperChat: true,
+        isMembership: false,
+        text: 'Massive W stream today! Keep the energy going!',
+      },
+      {
+        displayName: 'KiraLive',
+        username: 'kiralive',
+        platform: 'kick',
+        donationAmount: null,
+        amountValue: null,
+        isSuperChat: false,
+        isMembership: true,
+        membershipDuration: 'Member for 6 months',
+        text: 'Just renewed my channel membership! Hype!',
+      },
+      {
+        displayName: 'AriaYT',
+        username: 'ariayt',
+        platform: 'youtube',
+        donationAmount: null,
+        amountValue: null,
+        isSuperChat: false,
+        isMembership: false,
+        isGift: true,
+        giftDetails: { name: 'Crown', jewels: '500', imageUrl: null },
+        text: 'sent Crown 👑 for 500 Jewels!',
+      },
+      {
+        displayName: 'NovaGG',
+        username: 'novagg',
+        platform: 'twitch',
+        donationAmount: '₹100',
+        amountValue: 100,
+        isSuperChat: true,
+        isMembership: false,
+        text: 'Stacked highlight test — queuing & shrinking smoothly!',
+      },
+    ];
+    const picked = settings.highlightOverlayType === 'youtube-superchat'
+      ? sampleVariants[testSampleIdxRef.current % sampleVariants.length]
+      : sampleVariants[0];
+    testSampleIdxRef.current += 1;
+
+    const eventId = `hl_test_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const overlayConfig = buildHighlightOverlayConfig();
     const testData = {
-      chatId: 'test-' + Date.now(),
-      displayName: user?.username || 'Sample User',
-      username: 'sample_user',
+      eventId,
+      chatId: 'test-' + Date.now() + '-' + testSampleIdxRef.current,
+      displayName: picked.displayName,
+      username: picked.username,
       avatarUrl: user?.avatar && typeof user.avatar === 'string' && user.avatar.startsWith('http') ? user.avatar : 'https://yt3.ggpht.com/a/default-user=s88-c-k-c0x00ffffff-no-rj',
-      text: '🔥 Stream Highlight Overlay is connected and looking crisp on stream!',
-      parts: [{ type: 'text', content: '🔥 Stream Highlight Overlay is connected and looking crisp on stream!' }],
-      platform: 'youtube',
-      donationAmount: '₹500',
-      amountValue: 500,
-      isSuperChat: true,
+      text: picked.text,
+      parts: [{ type: 'text', content: picked.text }],
+      platform: picked.platform,
+      donationAmount: picked.donationAmount,
+      amountValue: picked.amountValue,
+      isSuperChat: picked.isSuperChat,
       badges: ['member', 'moderator'],
       badgeImages: {
         member: 'https://yt3.ggpht.com/qLpx0c5tY4U2e18n2c27kC5vL1PzM3zK=s16-c-k'
       },
       isMember: true,
+      isMembership: !!picked.isMembership,
+      membershipDuration: picked.membershipDuration || null,
+      isGift: !!picked.isGift,
+      giftDetails: picked.giftDetails || null,
       isModerator: true,
       showPlatformLogo: !!settings.highlightShowPlatformLogo,
-      autoHideSeconds: settings.overlayFadeTime || 8
+      overlayType: settings.highlightOverlayType || 'classic',
+      ytSuperchatUseTierColors: settings.ytSuperchatUseTierColors !== undefined ? !!settings.ytSuperchatUseTierColors : true,
+      ytSuperchatAutoTrigger: settings.ytSuperchatAutoTrigger !== undefined ? !!settings.ytSuperchatAutoTrigger : true,
+      ytSuperchatMaxVisible: settings.ytSuperchatMaxVisible || 3,
+      ytSuperchatWidth: settings.ytSuperchatWidth || 440,
+      ytSuperchatRadius: settings.ytSuperchatRadius !== undefined ? settings.ytSuperchatRadius : 12,
+      ytSuperchatHeaderBg: settings.ytSuperchatHeaderBg || '#1565C0',
+      ytSuperchatHeaderColor: settings.ytSuperchatHeaderColor || '#ffffff',
+      ytSuperchatBodyBg: settings.ytSuperchatBodyBg || '#1E88E5',
+      ytSuperchatBodyColor: settings.ytSuperchatBodyColor || '#ffffff',
+      autoHideSeconds: settings.overlayFadeTime || 12
     };
 
     try {
       const bc = new BroadcastChannel('multichat_highlight_overlay');
-      bc.postMessage({ command: 'show', data: testData });
+      bc.postMessage({ command: 'show', eventId, data: testData, overlayConfig });
       setTimeout(() => bc.close(), 500);
-      localStorage.setItem('multichat_active_highlight_event', JSON.stringify({ command: 'show', data: testData, timestamp: Date.now() }));
+      localStorage.setItem('multichat_active_highlight_event', JSON.stringify({ command: 'show', eventId, data: testData, overlayConfig, timestamp: Date.now() }));
+    } catch (e) {}
+
+    try {
+      fetch('/api/overlay/highlight', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command: 'show', eventId, data: testData, overlayConfig })
+      }).catch(() => {});
     } catch (e) {}
 
     try {
@@ -524,7 +780,7 @@ export default function SettingsDrawer({
               channel.send({
                 type: 'broadcast',
                 event: 'highlight',
-                payload: { command: 'show', data: testData }
+                payload: { command: 'show', eventId, data: testData, overlayConfig }
               }).catch(() => {});
               setTimeout(() => channel.unsubscribe(), 1000);
             }
@@ -560,7 +816,7 @@ export default function SettingsDrawer({
   };
 
   const themes = [
-    { id: 'default', name: 'Cyber Cyan' },
+    { id: 'default', name: 'Obsidian' },
     { id: 'twitch', name: 'Twitch Purple' },
     { id: 'kick', name: 'Kick Green' },
     { id: 'youtube', name: 'YouTube Red' }
@@ -577,21 +833,21 @@ export default function SettingsDrawer({
         platform: 'kick',
         username: 'BunnySank',
         color: '#53fc18',
-        text: <>example chat message <span style={{ color: 'var(--accent-color, #ff6060)', fontWeight: 600 }}>@ProChat</span></>,
+        text: <>Loving the clean obsidian layout! <span style={{ color: 'var(--accent-color, #ffffff)', fontWeight: 600 }}>@MultiChat</span></>,
         timestamp: '14:32'
       },
       {
         platform: 'youtube',
-        username: 'YT_Gamer',
+        username: 'BunnySank',
         color: '#ff4a4a',
         text: 'Checking out the new multi-chat dashboard! 🚀',
         timestamp: '14:33'
       },
       {
         platform: 'twitch',
-        username: 'TwitchLover',
+        username: 'BunnySank',
         color: '#a855f7',
-        text: 'This overlay looks incredibly clean PogChamp',
+        text: 'All three stream chats synced live in one place!',
         timestamp: '14:35'
       }
     ];
@@ -647,7 +903,9 @@ export default function SettingsDrawer({
     );
   };
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <div 
       id="settings-modal" 
       className={`show-settings-modal ${isClosing ? 'closing' : ''}`} 
@@ -664,7 +922,7 @@ export default function SettingsDrawer({
         {/* Dedicated Mobile Header Bar: Only visible on mobile (<= 768px) */}
         <div className="settings-mobile-header">
           <div className="settings-mobile-header-title">
-            <Sliders size={18} style={{ color: 'var(--accent-color, #a855f7)' }} />
+            <Sliders size={18} style={{ color: '#ffffff' }} />
             <span>Settings</span>
           </div>
           <button 
@@ -697,7 +955,7 @@ export default function SettingsDrawer({
             type="button"
           >
             <SettingsIcon className="settings-tab-icon" size={16} />
-            <span className="settings-tab-label">Preferences</span>
+            <span className="settings-tab-label">Settings</span>
           </button>
           
           <button 
@@ -810,21 +1068,21 @@ export default function SettingsDrawer({
                         </svg>
                       </label>
                       <div className="settings-appearance-font-control-group">
-                        <input 
-                          id="settings-appearance-message-font-select" 
-                          type="text" 
+                        <input
+                          id="settings-appearance-message-font-select"
+                          type="text"
                           value={fontSearchQuery}
                           onChange={(e) => {
                             setFontSearchQuery(e.target.value);
                             setIsFontDropdownOpen(true);
                           }}
                           onFocus={() => setIsFontDropdownOpen(true)}
-                          autoComplete="off" 
-                          spellCheck="false" 
-                          placeholder="Search Google Fonts" 
-                          style={{ 
-                            fontFamily: settings.fontFamily === 'inherit' ? 'inherit' : settings.fontFamily, 
-                            cursor: 'text' 
+                          autoComplete="off"
+                          spellCheck="false"
+                          placeholder="Search Google Fonts"
+                          style={{
+                            fontFamily: settings.fontFamily === 'inherit' ? 'inherit' : settings.fontFamily,
+                            cursor: 'text'
                           }}
                         />
                         <button 
@@ -906,7 +1164,7 @@ export default function SettingsDrawer({
                           max="24" 
                           value={settings.textSize || 16}
                           onChange={(e) => updateSettings({ textSize: parseInt(e.target.value) })}
-                          style={{ flex: 1 }}
+                          style={getFilledRangeStyle(settings.textSize || 16, 12, 24, { flex: 1 })}
                         />
                         <span style={{ minWidth: 40, textAlign: 'right', fontWeight: 600, color: '#fff' }}>
                           {settings.textSize || 16}px
@@ -963,12 +1221,12 @@ export default function SettingsDrawer({
                       </label>
                       <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginTop: '4px' }}>
                         {[
-                          { hex: '', name: 'Default' },
-                          { hex: '#00ffff', name: 'Cyan' },
-                          { hex: '#ff007f', name: 'Pink' },
-                          { hex: '#10b981', name: 'Emerald' },
+                          { hex: '', name: 'Obsidian White' },
+                          { hex: '#a855f7', name: 'Purple' },
+                          { hex: '#22c55e', name: 'Kick Green' },
+                          { hex: '#ef4444', name: 'YouTube Red' },
                           { hex: '#f59e0b', name: 'Amber' },
-                          { hex: '#a855f7', name: 'Purple' }
+                          { hex: '#ff007f', name: 'Pink' }
                         ].map(color => {
                           const isSelected = (!settings.accentColor && color.hex === '') || settings.accentColor === color.hex;
                           return (
@@ -1122,7 +1380,7 @@ export default function SettingsDrawer({
                             step="10"
                             value={settings.scrollLockThreshold !== undefined ? settings.scrollLockThreshold : 80}
                             onChange={(e) => updateSettings({ scrollLockThreshold: parseInt(e.target.value) })}
-                            style={{ flex: 1 }}
+                            style={getFilledRangeStyle(settings.scrollLockThreshold !== undefined ? settings.scrollLockThreshold : 80, 40, 250, { flex: 1 })}
                           />
                         </div>
                         <span style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'block', marginTop: '4px' }}>
@@ -1384,7 +1642,7 @@ export default function SettingsDrawer({
                         max="100" 
                         value={settings.ttsVolume !== undefined ? settings.ttsVolume : 50}
                         onChange={(e) => updateSettings({ ttsVolume: parseInt(e.target.value) })}
-                        style={{ flex: 1 }}
+                        style={getFilledRangeStyle(settings.ttsVolume !== undefined ? settings.ttsVolume : 50, 0, 100, { flex: 1 })}
                       />
                     </div>
                   </div>
@@ -1404,7 +1662,7 @@ export default function SettingsDrawer({
                         step="0.1"
                         value={settings.ttsSpeed !== undefined ? settings.ttsSpeed : 1.0}
                         onChange={(e) => updateSettings({ ttsSpeed: parseFloat(e.target.value) })}
-                        style={{ flex: 1 }}
+                        style={getFilledRangeStyle(settings.ttsSpeed !== undefined ? settings.ttsSpeed : 1.0, 0.5, 2.0, { flex: 1 })}
                       />
                     </div>
                   </div>
@@ -1424,7 +1682,7 @@ export default function SettingsDrawer({
                         step="10"
                         value={settings.ttsMaxChars !== undefined ? settings.ttsMaxChars : 150}
                         onChange={(e) => updateSettings({ ttsMaxChars: parseInt(e.target.value) })}
-                        style={{ flex: 1 }}
+                        style={getFilledRangeStyle(settings.ttsMaxChars !== undefined ? settings.ttsMaxChars : 150, 50, 300, { flex: 1 })}
                       />
                     </div>
                   </div>
@@ -1485,7 +1743,7 @@ export default function SettingsDrawer({
                         max="100" 
                         value={settings.mentionSoundVolume !== undefined ? settings.mentionSoundVolume : 50}
                         onChange={(e) => updateSettings({ mentionSoundVolume: parseInt(e.target.value) })}
-                        style={{ flex: 1 }}
+                        style={getFilledRangeStyle(settings.mentionSoundVolume !== undefined ? settings.mentionSoundVolume : 50, 0, 100, { flex: 1 })}
                         disabled={!settings.enableMentionSound}
                       />
                     </div>
@@ -1517,12 +1775,19 @@ export default function SettingsDrawer({
               <div className="settings-section-card">
                 <div className="settings-header-secondary">Moderated Phrases (Blocklist)</div>
                 <form className="blocklist-input-row" onSubmit={handleAddBlocklistWord} style={{ display: 'flex', gap: 6 }}>
-                  <input 
-                    type="text" 
-                    placeholder="Enter banned phrase..." 
+                  <SuggestiveInput
+                    type="text"
+                    placeholder="Enter banned phrase..."
+                    suggestions={[
+                      'Enter banned phrase...',
+                      'e.g. "spamlink.com"',
+                      'e.g. "backseat gaming"'
+                    ]}
+                    overlayLeft="10px"
+                    overlayFontSize="13.5px"
                     value={newWord}
                     onChange={(e) => setNewWord(e.target.value)}
-                    style={{ flex: 1 }}
+                    style={{ width: '100%' }}
                   />
                   <button type="submit" className="add-channel-btn" style={{ minWidth: '40px', padding: 0 }}>
                     <Plus size={16} />
@@ -1578,14 +1843,29 @@ export default function SettingsDrawer({
                 {/* Add Channel Form */}
                 <form className="add-channel-form" onSubmit={handleChannelSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                   <div style={{ display: 'flex', flexDirection: 'column' }}>
-                    <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600, marginBottom: '8px', display: 'block' }}>
+                    <span style={{ fontSize: 11, color: '#a1a1aa', textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 700, marginBottom: '10px', display: 'block' }}>
                       Select Platform
                     </span>
-                    <div style={{ display: 'flex', gap: '10px', width: '100%' }}>
+                    <div className="platform-selector-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '10px', width: '100%' }}>
                       {[
-                        { id: 'twitch', name: 'Twitch', color: '#9146FF', activeBg: 'rgba(145, 70, 255, 0.15)' },
-                        { id: 'youtube', name: 'YouTube', color: '#FF0000', activeBg: 'rgba(255, 0, 0, 0.12)' },
-                        { id: 'kick', name: 'Kick', color: '#53fc18', activeBg: 'rgba(83, 252, 24, 0.12)' }
+                        {
+                          id: 'youtube',
+                          name: 'YouTube',
+                          activeBg: 'linear-gradient(165deg, rgba(239, 68, 68, 0.26) 0%, rgba(24, 7, 7, 0.96) 70%, rgba(12, 4, 4, 0.99) 100%)',
+                          activeGlow: '0 0 18px rgba(239, 68, 68, 0.22)',
+                        },
+                        {
+                          id: 'kick',
+                          name: 'Kick',
+                          activeBg: 'linear-gradient(165deg, rgba(83, 252, 24, 0.20) 0%, rgba(7, 22, 10, 0.96) 70%, rgba(4, 12, 6, 0.99) 100%)',
+                          activeGlow: '0 0 18px rgba(83, 252, 24, 0.18)',
+                        },
+                        {
+                          id: 'twitch',
+                          name: 'Twitch',
+                          activeBg: 'linear-gradient(165deg, rgba(145, 70, 255, 0.26) 0%, rgba(18, 9, 32, 0.96) 70%, rgba(10, 5, 18, 0.99) 100%)',
+                          activeGlow: '0 0 18px rgba(145, 70, 255, 0.22)',
+                        },
                       ].map(plat => {
                         const isSelected = platform === plat.id;
                         return (
@@ -1595,23 +1875,36 @@ export default function SettingsDrawer({
                             onClick={() => setPlatform(plat.id)}
                             className={`platform-selector-btn ${isSelected ? 'platform-btn-active' : ''}`}
                             style={{
-                              flex: 1,
+                              position: 'relative',
                               display: 'flex',
                               flexDirection: 'column',
                               alignItems: 'center',
                               justifyContent: 'center',
-                              padding: '12px 8px',
-                              borderRadius: '12px',
-                              border: isSelected ? `2px solid ${plat.color}` : '1px solid rgba(255, 255, 255, 0.05)',
-                              background: isSelected ? plat.activeBg : 'rgba(255, 255, 255, 0.01)',
+                              padding: '18px 10px',
+                              borderRadius: '14px',
+                              border: 'none',
+                              outline: 'none',
+                              background: isSelected ? plat.activeBg : '#000000',
+                              boxShadow: isSelected ? plat.activeGlow : 'none',
                               cursor: 'pointer',
-                              transition: 'all 0.2s ease',
-                              gap: '6px',
-                              color: isSelected ? '#ffffff' : 'rgba(255, 255, 255, 0.6)'
+                              gap: '10px',
+                              color: isSelected ? '#ffffff' : '#e4e4e7'
                             }}
                           >
-                            <PlatformLogo platform={plat.id} size={20} />
-                            <span style={{ fontSize: '12px', fontWeight: 600 }}>{plat.name}</span>
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                filter: isSelected ? 'drop-shadow(0 2px 8px rgba(0, 0, 0, 0.55))' : 'none',
+                                transition: 'filter 0.2s ease',
+                              }}
+                            >
+                              <PlatformLogo platform={plat.id} size={32} />
+                            </div>
+                            <span style={{ fontSize: '13px', fontWeight: 700, color: isSelected ? '#ffffff' : '#e4e4e7', letterSpacing: '0.01em' }}>
+                              {plat.name}
+                            </span>
                           </button>
                         );
                       })}
@@ -1619,18 +1912,55 @@ export default function SettingsDrawer({
                   </div>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
+                    <span style={{ fontSize: 11, color: '#a1a1aa', textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 700 }}>
                       Channel Username / Handle
                     </span>
                     <div className="add-channel-input-row" style={{ display: 'flex', gap: '8px' }}>
-                      <input 
-                        type="text" 
-                        placeholder={`Enter ${platform} handle (e.g. xqc)...`} 
+                      <SuggestiveInput
+                        type="text"
+                        placeholder={
+                          platform === 'youtube'
+                            ? 'Enter YouTube handle (e.g. @BunnySank)...'
+                            : platform === 'kick'
+                            ? 'Enter Kick username (e.g. bunnysank)...'
+                            : 'Enter Twitch username (e.g. streamer)...'
+                        }
+                        suggestions={
+                          platform === 'youtube'
+                            ? [
+                                'Enter YouTube handle (e.g. @BunnySank)...',
+                                'Type @handle or channel name...',
+                                'Connect live or upcoming YouTube chat...'
+                              ]
+                            : platform === 'kick'
+                            ? [
+                                'Enter Kick username (e.g. bunnysank)...',
+                                'Type your Kick channel slug...',
+                                'Real-time Kick chat connects automatically...'
+                              ]
+                            : [
+                                'Enter Twitch username (e.g. streamer)...',
+                                'Type your Twitch handle...',
+                                'Connect real-time Twitch IRC chat...'
+                              ]
+                        }
+                        overlayLeft="14px"
+                        overlayFontSize="13.5px"
                         value={channelName}
                         onChange={(e) => setChannelName(e.target.value)}
-                        style={{ flex: 1 }}
+                        style={{
+                          width: '100%',
+                          background: '#000000',
+                          border: '1px solid rgba(255, 255, 255, 0.14)',
+                          borderRadius: '10px',
+                          padding: '0 14px',
+                          height: '42px',
+                          color: '#ffffff',
+                          fontSize: '13.5px',
+                          outline: 'none',
+                        }}
                       />
-                      <button type="submit" className="add-channel-btn" disabled={isValidating} style={{ width: '140px', flexShrink: 0 }}>
+                      <button type="submit" className="add-channel-btn" disabled={isValidating} style={{ width: '136px', height: '42px', flexShrink: 0, borderRadius: '10px', background: '#ffffff', color: '#000000', fontWeight: 700 }}>
                         {isValidating ? (
                           <><Loader2 size={15} className="spin-icon" style={{ marginRight: 4, verticalAlign: 'middle', display: 'inline-block' }} /> Validating...</>
                         ) : (
@@ -1735,15 +2065,15 @@ export default function SettingsDrawer({
                 </div>
                 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 10 }}>
-                  <div className="settings-account-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', background: 'rgba(145, 70, 255, 0.1)', border: '1px solid rgba(145, 70, 255, 0.2)', borderRadius: '6px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div className="settings-account-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 14px', background: '#000000', border: '1px solid rgba(255, 255, 255, 0.12)', borderLeft: '3px solid #9146FF', borderRadius: '10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <PlatformLogo platform="twitch" size={18} />
-                      <span style={{ fontWeight: 600 }}>Twitch Account</span>
+                      <span style={{ fontWeight: 600, color: '#ffffff' }}>Twitch Account</span>
                     </div>
-                    <button className="add-channel-btn" style={{ minWidth: '7em', padding: '4px 10px', fontSize: 12.5 }} type="button">Connect</button>
+                    <button className="add-channel-btn" style={{ minWidth: '7em', padding: '6px 12px', fontSize: 12.5 }} type="button">Connect</button>
                   </div>
                   
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '12px', background: 'rgba(83, 252, 24, 0.06)', border: '1px solid rgba(83, 252, 24, 0.18)', borderRadius: '8px' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '14px', background: '#000000', border: '1px solid rgba(255, 255, 255, 0.12)', borderLeft: '3px solid #53fc18', borderRadius: '10px' }}>
                     <div className="settings-account-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <PlatformLogo platform="kick" size={18} />
@@ -1760,40 +2090,7 @@ export default function SettingsDrawer({
                               color: '#ef4444',
                               border: '1px solid rgba(239, 68, 68, 0.3)'
                             }}
-                            onClick={async () => {
-                              if (confirm(`Disconnect Kick account @${localStorage.getItem('prochat_kick_username') || 'Kick User'}?`)) {
-                                try {
-                                  const { asSupabase } = await import('@/lib/supabase');
-                                  const { data: { session } } = await asSupabase.auth.getSession();
-                                  const uId = session?.user?.id;
-                                  const uEmail = session?.user?.email;
-
-                                  if (uId || uEmail) {
-                                    const conds = [];
-                                    if (uId) conds.push(`id.eq.${uId}`);
-                                    if (uEmail) conds.push(`email.eq.${uEmail}`);
-                                    await asSupabase.from('Kick').update({
-                                      is_connected: false,
-                                      updated_at: new Date().toISOString()
-                                    }).or(conds.join(','));
-                                  }
-                                } catch (e) {}
-
-                                localStorage.setItem('prochat_kick_disconnected', 'true');
-                                localStorage.removeItem('prochat_kick_auth_token');
-                                localStorage.removeItem('prochat_kick_username');
-                                document.cookie = 'prochat_kick_auth_token=; path=/; max-age=0';
-                                document.cookie = 'prochat_kick_username=; path=/; max-age=0';
-
-                                try {
-                                  const channels = JSON.parse(localStorage.getItem('prochat_channels') || '[]');
-                                  const updatedChannels = channels.filter(ch => ch.platform !== 'kick');
-                                  localStorage.setItem('prochat_channels', JSON.stringify(updatedChannels));
-                                } catch (e) {}
-
-                                window.location.reload();
-                              }
-                            }}
+                            onClick={() => setIsKickDisconnectModalOpen(true)}
                             type="button"
                           >
                             Disconnect
@@ -1886,7 +2183,7 @@ export default function SettingsDrawer({
                     </span>
                   </div>
 
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '12px', background: 'rgba(230, 0, 0, 0.06)', border: '1px solid rgba(230, 0, 0, 0.18)', borderRadius: '8px' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '14px', background: '#000000', border: '1px solid rgba(255, 255, 255, 0.12)', borderLeft: '3px solid #FF0000', borderRadius: '10px' }}>
                     <div className="settings-account-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <PlatformLogo platform="youtube" size={18} />
@@ -1904,9 +2201,6 @@ export default function SettingsDrawer({
                             border: (youtubeConnected || settings?.youtubeConnected) ? '1px solid rgba(16, 185, 129, 0.3)' : undefined
                           }} 
                           onClick={() => {
-                            if (youtubeConnected || settings?.youtubeConnected) {
-                              alert("You have already connected YouTube. You can re-pair anytime.");
-                            }
                             window.location.href = '/connect-youtube';
                           }} 
                           type="button"
@@ -1953,6 +2247,16 @@ export default function SettingsDrawer({
                   Highlight Overlay (OBS)
                 </button>
                 <button 
+                  className={`settings-appearance-subtab ${overlaySubtab === 'type' ? 'active' : ''}`} 
+                  onClick={() => {
+                    setOverlaySubtab('type');
+                    document.getElementById('overlay-sub-type')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }} 
+                  type="button"
+                >
+                  Overlay Type
+                </button>
+                <button 
                   className={`settings-appearance-subtab ${overlaySubtab === 'rolling' ? 'active' : ''}`} 
                   onClick={() => {
                     setOverlaySubtab('rolling');
@@ -1970,30 +2274,346 @@ export default function SettingsDrawer({
                   }} 
                   type="button"
                 >
-                  Timing & Style
+                  Timing &amp; Style
                 </button>
               </div>
 
+              {/* Overlay Type Selector Card */}
+              <div id="overlay-sub-type" className="settings-section-card" style={{ border: '1px solid rgba(255, 255, 255, 0.12)', background: '#0d0d0d', boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.08)', marginBottom: '12px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+                  <div className="settings-header-secondary" style={{ color: '#ffffff', margin: 0, borderBottom: 'none', paddingBottom: 0 }}>
+                    Overlay Type
+                  </div>
+                  <span style={{ fontSize: '11px', fontWeight: 600, color: '#a1a1aa' }}>
+                    {(settings.highlightOverlayType || 'classic') === 'youtube-superchat' ? 'YouTube Superchat Type' : 'Live Stream Chat Highlight Overlay'}
+                  </span>
+                </div>
+                <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+                  Choose the visual style used when featuring a Super Chat or chat message on your OBS overlay.
+                </span>
+
+                <div className="overlay-type-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px', alignItems: 'stretch' }}>
+                  {/* Option 1: YouTube Superchat Type */}
+                  {(() => {
+                    const isSelected = settings.highlightOverlayType === 'youtube-superchat';
+                    const useTiers = settings.ytSuperchatUseTierColors !== false;
+                    const pHeaderBg = useTiers ? '#E65100' : (settings.ytSuperchatHeaderBg || '#1565C0');
+                    const pHeaderColor = useTiers ? '#ffffff' : (settings.ytSuperchatHeaderColor || '#ffffff');
+                    const pBodyBg = useTiers ? '#F57C00' : (settings.ytSuperchatBodyBg || '#1E88E5');
+                    const pBodyColor = useTiers ? '#ffffff' : (settings.ytSuperchatBodyColor || '#ffffff');
+                    return (
+                      <motion.button
+                        type="button"
+                        onClick={() => updateSettings({ highlightOverlayType: 'youtube-superchat' })}
+                        whileHover={{ y: -2 }}
+                        whileTap={{ scale: 0.985 }}
+                        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                        style={{
+                          textAlign: 'left',
+                          padding: '14px',
+                          borderRadius: '14px',
+                          background: isSelected ? '#141414' : '#000000',
+                          border: isSelected ? '1.5px solid rgba(255, 255, 255, 0.5)' : '1px solid rgba(255, 255, 255, 0.12)',
+                          boxShadow: isSelected ? '0 0 20px rgba(255, 255, 255, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.12)' : 'none',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between',
+                          gap: '12px',
+                          transition: 'background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease'
+                        }}
+                      >
+                        {/* Mini YouTube Superchat Preview */}
+                        <div
+                          style={{
+                            width: '100%',
+                            minHeight: '96px',
+                            padding: '10px',
+                            borderRadius: '10px',
+                            background: '#050505',
+                            border: '1px solid rgba(255, 255, 255, 0.08)',
+                            boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.04)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            boxSizing: 'border-box',
+                          }}
+                        >
+                          <div
+                            style={{
+                              borderRadius: `${Math.min(12, Math.max(6, settings.ytSuperchatRadius ?? 10))}px`,
+                              overflow: 'hidden',
+                              border: '1px solid rgba(255, 255, 255, 0.14)',
+                              boxShadow: '0 8px 20px rgba(0, 0, 0, 0.5)',
+                              width: '100%',
+                            }}
+                          >
+                            <div
+                              style={{
+                                background: pHeaderBg,
+                                padding: '7px 10px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '8px',
+                                transition: 'background-color 0.2s ease',
+                              }}
+                            >
+                              <img
+                                src="/bunnysank-dp.jpg"
+                                alt="BunnySank"
+                                style={{
+                                  width: '26px',
+                                  height: '26px',
+                                  borderRadius: '9999px',
+                                  objectFit: 'cover',
+                                  flexShrink: 0,
+                                  border: '1px solid rgba(255, 255, 255, 0.24)',
+                                  display: 'block',
+                                }}
+                              />
+                              <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, lineHeight: 1.2 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                  <span style={{ fontSize: '11px', fontWeight: 700, color: pHeaderColor, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                    BunnySank
+                                  </span>
+                                  <svg viewBox="0 0 24 24" width="11" height="11" fill="none" style={{ flexShrink: 0 }}>
+                                    <circle cx="12" cy="12" r="10.5" fill="#F1F1F1" />
+                                    <path d="M7.3 12.6L10.3 15.6L16.8 8.9" stroke="#0F0F0F" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+                                  </svg>
+                                </div>
+                                <span style={{ fontSize: '10.5px', fontWeight: 800, color: pHeaderColor, opacity: 0.95 }}>
+                                  ₹500
+                                </span>
+                              </div>
+                            </div>
+                            <div
+                              style={{
+                                background: pBodyBg,
+                                padding: '7px 10px',
+                                fontSize: '11px',
+                                color: pBodyColor,
+                                fontWeight: 500,
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                transition: 'background-color 0.2s ease',
+                              }}
+                            >
+                              Loving the stream today! 🔥
+                            </div>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                          <div>
+                            <div style={{ fontSize: '13px', fontWeight: 700, color: '#ffffff' }}>1. YouTube Superchat Type</div>
+                            <div style={{ fontSize: '11.5px', color: '#a1a1aa', marginTop: '2px' }}>Classic YouTube Super Chat header &amp; body card</div>
+                          </div>
+                          {isSelected && (
+                            <motion.span
+                              initial={{ scale: 0.6, opacity: 0 }}
+                              animate={{ scale: 1, opacity: 1 }}
+                              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                              style={{ width: '18px', height: '18px', borderRadius: '9999px', background: '#ffffff', color: '#000000', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
+                            >
+                              <Check size={11} strokeWidth={3} />
+                            </motion.span>
+                          )}
+                        </div>
+                      </motion.button>
+                    );
+                  })()}
+
+                  {/* Option 2: Current Live Stream Chat Highlight Overlay */}
+                  {(() => {
+                    const isSelected = (settings.highlightOverlayType || 'classic') === 'classic';
+                    const cAuthorBg = settings.highlightAuthorBgColor || '#ffa500';
+                    const cAuthorText = settings.highlightAuthorTextColor || '#111111';
+                    return (
+                      <motion.button
+                        type="button"
+                        onClick={() => updateSettings({ highlightOverlayType: 'classic' })}
+                        whileHover={{ y: -2 }}
+                        whileTap={{ scale: 0.985 }}
+                        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                        style={{
+                          textAlign: 'left',
+                          padding: '14px',
+                          borderRadius: '14px',
+                          background: isSelected ? '#141414' : '#000000',
+                          border: isSelected ? '1.5px solid rgba(255, 255, 255, 0.5)' : '1px solid rgba(255, 255, 255, 0.12)',
+                          boxShadow: isSelected ? '0 0 20px rgba(255, 255, 255, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.12)' : 'none',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between',
+                          gap: '12px',
+                          transition: 'background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease'
+                        }}
+                      >
+                        {/* Mini Current Highlight Overlay Preview (1:1 faithful miniature of Classic .hl-c-cont layout) */}
+                        <div
+                          style={{
+                            position: 'relative',
+                            width: '100%',
+                            minHeight: '96px',
+                            padding: '10px 10px 14px 10px',
+                            borderRadius: '10px',
+                            background: '#050505',
+                            border: '1px solid rgba(255, 255, 255, 0.08)',
+                            boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.04)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            boxSizing: 'border-box',
+                            overflow: 'hidden',
+                          }}
+                        >
+                          <div style={{ position: 'relative', display: 'flex', alignItems: 'flex-start', width: '100%' }}>
+                            {/* Left: Circular Avatar with Tilted Superchat Ribbon underneath */}
+                            <div style={{ position: 'relative', width: '48px', height: '54px', flexShrink: 0, zIndex: 3 }}>
+                              <img
+                                src="/bunnysank-dp.jpg"
+                                alt="BunnySank"
+                                style={{
+                                  width: '46px',
+                                  height: '46px',
+                                  borderRadius: '9999px',
+                                  objectFit: 'cover',
+                                  border: `2.5px solid ${cAuthorBg}`,
+                                  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.55)',
+                                  background: '#18181b',
+                                  display: 'block',
+                                }}
+                              />
+                              {/* Tilted Superchat Amount Ribbon (overlapping bottom of avatar) */}
+                              <div
+                                style={{
+                                  position: 'absolute',
+                                  bottom: '-2px',
+                                  left: '50%',
+                                  transform: 'translateX(-50%) rotate(-7deg)',
+                                  background: 'linear-gradient(to right, #f57c00, #ff512f)',
+                                  borderRadius: '5px',
+                                  overflow: 'hidden',
+                                  boxShadow: '0 3px 8px rgba(0, 0, 0, 0.5)',
+                                  textAlign: 'center',
+                                  minWidth: '48px',
+                                  lineHeight: 1.15,
+                                  zIndex: 4,
+                                }}
+                              >
+                                <div style={{ background: 'rgba(0, 0, 0, 0.24)', color: '#ffffff', fontSize: '6.5px', fontWeight: 800, padding: '1.5px 5px 1px', letterSpacing: '0.3px' }}>
+                                  SUPERCHAT
+                                </div>
+                                <div style={{ color: '#ffffff', fontSize: '9px', fontWeight: 800, padding: '1.5px 5px 2px' }}>
+                                  ₹500
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Right: Stacked Author Tag Bar + Message Box */}
+                            <div style={{ flex: 1, minWidth: 0, marginLeft: '-14px', paddingTop: '2px', display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+                              {/* Author Bar */}
+                              <div
+                                style={{
+                                  position: 'relative',
+                                  zIndex: 2,
+                                  background: cAuthorBg,
+                                  color: cAuthorText,
+                                  padding: '4px 10px 4px 18px',
+                                  borderRadius: '7px',
+                                  boxShadow: '0 3px 8px rgba(0, 0, 0, 0.35)',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '5px',
+                                  maxWidth: '100%',
+                                  boxSizing: 'border-box',
+                                }}
+                              >
+                                <span style={{ fontSize: '11.5px', fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                  BunnySank
+                                </span>
+                                <span style={{ fontSize: '10px', lineHeight: 1, flexShrink: 0 }}>👑</span>
+                                <svg viewBox="0 0 24 24" width="11" height="11" fill="none" style={{ flexShrink: 0 }}>
+                                  <circle cx="12" cy="12" r="10.5" fill="#F1F1F1" />
+                                  <path d="M7.3 12.6L10.3 15.6L16.8 8.9" stroke="#0F0F0F" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+                                </svg>
+                              </div>
+
+                              {/* Message Body Box */}
+                              <div
+                                style={{
+                                  position: 'relative',
+                                  zIndex: 1,
+                                  marginTop: '-3px',
+                                  marginLeft: '4px',
+                                  background: '#F57C00',
+                                  color: '#ffffff',
+                                  padding: '7px 12px 7px 14px',
+                                  borderRadius: '0 8px 8px 8px',
+                                  fontSize: '11px',
+                                  fontWeight: 600,
+                                  boxShadow: '0 6px 14px rgba(0, 0, 0, 0.45)',
+                                  maxWidth: 'calc(100% - 4px)',
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  boxSizing: 'border-box',
+                                }}
+                              >
+                                Loving the stream today! 🔥
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                          <div>
+                            <div style={{ fontSize: '13px', fontWeight: 700, color: '#ffffff' }}>2. Live Stream Chat Highlight Overlay</div>
+                            <div style={{ fontSize: '11.5px', color: '#a1a1aa', marginTop: '2px' }}>Current floating avatar &amp; ribbon card style</div>
+                          </div>
+                          {isSelected && (
+                            <motion.span
+                              initial={{ scale: 0.6, opacity: 0 }}
+                              animate={{ scale: 1, opacity: 1 }}
+                              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                              style={{ width: '18px', height: '18px', borderRadius: '9999px', background: '#ffffff', color: '#000000', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
+                            >
+                              <Check size={11} strokeWidth={3} />
+                            </motion.span>
+                          )}
+                        </div>
+                      </motion.button>
+                    );
+                  })()}
+                </div>
+              </div>
+
               {/* Highlight Overlay Card */}
-              <div id="overlay-sub-highlight" className="settings-section-card" style={{ border: '1px solid rgba(56, 189, 248, 0.3)', background: 'linear-gradient(180deg, rgba(56, 189, 248, 0.06), rgba(9, 10, 15, 0.6))' }}>
+              <div id="overlay-sub-highlight" className="settings-section-card" style={{ border: '1px solid rgba(255, 255, 255, 0.12)', background: '#0d0d0d', boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.08)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                  <div className="settings-header-secondary" style={{ color: '#38bdf8', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-                    <Tv size={16} />
+                  <div className="settings-header-secondary" style={{ color: '#ffffff', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                    <img
+                      src="/icons/Overlay.svg"
+                      alt=""
+                      width={16}
+                      height={16}
+                      style={{ width: '16px', height: '16px', objectFit: 'contain', display: 'block', flexShrink: 0 }}
+                    />
                     <span>Live Stream Chat Highlight Overlay (OBS)</span>
                   </div>
-                  <span style={{ fontSize: '10px', fontWeight: 800, padding: '2px 6px', borderRadius: '4px', background: 'rgba(56, 189, 248, 0.2)', color: '#38bdf8' }}>FEATURED</span>
+                  <span style={{ fontSize: '10px', fontWeight: 800, padding: '2px 6px', borderRadius: '4px', background: 'rgba(255, 255, 255, 0.12)', color: '#ffffff', border: '1px solid rgba(255, 255, 255, 0.15)' }}>FEATURED</span>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                     Click any chat or Super Chat in the dashboard (or press <kbd style={{ background: '#27272a', padding: '1px 5px', borderRadius: '3px', color: '#fff' }}>ESC</kbd> to hide) to instantly feature it on stream with slide-in animations, chatter badges, and golden ribbon tiers.
                   </span>
-                  <div className="obs-url-box" style={{ background: '#090a0f', padding: '10px', borderRadius: '4px', border: '1px solid rgba(56, 189, 248, 0.2)', fontFamily: 'monospace', fontSize: 12.5, wordBreak: 'break-all', color: '#bae6fd' }}>
+                  <div className="obs-url-box" style={{ background: '#000000', padding: '10px', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.12)', fontFamily: 'monospace', fontSize: 12.5, wordBreak: 'break-all', color: '#e4e4e7' }}>
                     {getHighlightOverlayUrl()}
                   </div>
-                  <div className="overlay-action-buttons-row" style={{ display: 'flex', gap: '8px' }}>
+                  <div className="overlay-action-buttons-row" style={{ display: 'flex', gap: '10px', alignItems: 'center', width: '100%' }}>
                     <button 
                       className="add-channel-btn" 
-                      style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '10px 0', background: '#0284c7' }}
+                      style={{ flex: '1 1 auto', height: '42px', minHeight: '42px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '0 18px', fontSize: '13.5px', background: '#ffffff', color: '#000000', whiteSpace: 'nowrap' }}
                       onClick={handleCopyHighlightUrl}
                       type="button"
                     >
@@ -2002,19 +2622,26 @@ export default function SettingsDrawer({
                     </button>
                     <button 
                       type="button"
+                      className="test-highlight-btn"
                       onClick={handleTestHighlight}
                       style={{
-                        padding: '0 16px',
-                        background: 'rgba(255, 255, 255, 0.08)',
-                        border: '1px solid rgba(255, 255, 255, 0.15)',
-                        borderRadius: '6px',
+                        flex: '0 0 auto',
+                        height: '42px',
+                        minHeight: '42px',
+                        padding: '0 18px',
+                        background: '#141414',
+                        border: '1px solid rgba(255, 255, 255, 0.16)',
+                        borderRadius: '10px',
                         color: '#ffffff',
-                        fontSize: '13px',
-                        fontWeight: 600,
+                        fontSize: '13.5px',
+                        fontWeight: 700,
                         cursor: 'pointer',
-                        display: 'flex',
+                        display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '6px'
+                        justifyContent: 'center',
+                        gap: '7px',
+                        whiteSpace: 'nowrap',
+                        transition: 'background-color 0.2s ease, border-color 0.2s ease, transform 0.18s ease'
                       }}
                       title="Send a sample highlight to test your OBS overlay"
                     >
@@ -2022,127 +2649,351 @@ export default function SettingsDrawer({
                     </button>
                   </div>
 
-                  {/* Highlight Overlay Customization Settings */}
-                  <div style={{ marginTop: '8px', borderTop: '1px solid rgba(56, 189, 248, 0.15)', paddingTop: '12px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: '#38bdf8', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                      Highlight Overlay Display & Styling
-                    </div>
+                  {/* Highlight Overlay Customization Settings (smoothly switches per selected Overlay Type) */}
+                  <AnimatePresence mode="wait">
+                    {settings.highlightOverlayType === 'youtube-superchat' ? (
+                      <motion.div
+                        key="yt-superchat-customizer"
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -8 }}
+                        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                        style={{ marginTop: '8px', borderTop: '1px solid rgba(255, 255, 255, 0.1)', paddingTop: '12px', display: 'flex', flexDirection: 'column', gap: '14px' }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                          <div style={{ fontSize: 12, fontWeight: 700, color: '#ffffff', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                            YouTube Superchat Type Customization
+                          </div>
+                          <span style={{ fontSize: 11, color: '#a1a1aa' }}>YouTube Card Mode</span>
+                        </div>
 
-                    {/* Social Media / Platform Logo Toggle */}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div>
-                        <div style={{ fontSize: 13, fontWeight: 600, color: '#d4d4d4' }}>Show Social Media / Platform Logo</div>
-                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Display platform logo (YouTube, Kick, Twitch) next to the chatter name</div>
-                      </div>
-                      <label className="switch">
-                        <input 
-                          type="checkbox" 
-                          checked={!!settings.highlightShowPlatformLogo}
-                          onChange={(e) => updateSettings({ highlightShowPlatformLogo: e.target.checked })}
-                        />
-                        <span className="slider"></span>
-                      </label>
-                    </div>
+                        {/* Authentic Tier Colors Toggle */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <div>
+                            <div style={{ fontSize: 13, fontWeight: 600, color: '#d4d4d4' }}>Use Authentic YouTube Tier Colors</div>
+                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Automatically color Super Chats by amount tier (Blue, Cyan, Yellow, Orange, Red)</div>
+                          </div>
+                          <label className="switch">
+                            <input
+                              type="checkbox"
+                              checked={settings.ytSuperchatUseTierColors !== false}
+                              onChange={(e) => updateSettings({ ytSuperchatUseTierColors: e.target.checked })}
+                            />
+                            <span className="slider"></span>
+                          </label>
+                        </div>
 
-                    {/* Show Only First Name Toggle */}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div>
-                        <div style={{ fontSize: 13, fontWeight: 600, color: '#d4d4d4' }}>Show Only First Name</div>
-                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Trim chatter usernames with multiple words to only their first name</div>
-                      </div>
-                      <label className="switch">
-                        <input 
-                          type="checkbox" 
-                          checked={!!settings.highlightFirstNameOnly}
-                          onChange={(e) => updateSettings({ highlightFirstNameOnly: e.target.checked })}
-                        />
-                        <span className="slider"></span>
-                      </label>
-                    </div>
+                        {/* Auto-Trigger Incoming Paid Events Toggle */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <div>
+                            <div style={{ fontSize: 13, fontWeight: 600, color: '#d4d4d4' }}>Auto-Trigger Super Chats, Gifts &amp; Memberships</div>
+                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Automatically stack live Super Chats, gifts, memberships &amp; external tips (manual highlight still works)</div>
+                          </div>
+                          <label className="switch">
+                            <input
+                              type="checkbox"
+                              checked={settings.ytSuperchatAutoTrigger !== false}
+                              onChange={(e) => updateSettings({ ytSuperchatAutoTrigger: e.target.checked })}
+                            />
+                            <span className="slider"></span>
+                          </label>
+                        </div>
 
-                    {/* Color Controls Grid */}
-                    <div className="overlay-color-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                      {/* Author Tag Background */}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                        <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Author Tag Background</label>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <input 
-                            type="color" 
-                            value={settings.highlightAuthorBgColor || '#ffa500'}
-                            onChange={(e) => updateSettings({ highlightAuthorBgColor: e.target.value })}
-                            style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
-                          />
-                          <input 
-                            type="text" 
-                            value={settings.highlightAuthorBgColor || '#ffa500'}
-                            onChange={(e) => updateSettings({ highlightAuthorBgColor: e.target.value })}
-                            placeholder="#ffa500"
-                            style={{ flex: 1, padding: '6px 8px', background: '#090a0f', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '4px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
+                        {/* Max Concurrent Stacked Items Slider */}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>
+                            <span>Max Simultaneous Overlays (Stack Limit)</span>
+                            <span style={{ color: '#a1a1aa', fontFamily: 'monospace' }}>
+                              {settings.ytSuperchatMaxVisible || 3} shown at once · rest queued
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={1}
+                            max={6}
+                            step={1}
+                            value={settings.ytSuperchatMaxVisible || 3}
+                            onChange={(e) => updateSettings({ ytSuperchatMaxVisible: parseInt(e.target.value, 10) })}
+                            style={getFilledRangeStyle(settings.ytSuperchatMaxVisible || 3, 1, 6, { width: '100%' })}
                           />
                         </div>
-                      </div>
 
-                      {/* Author Tag Text Color */}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                        <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Author Tag Text Color</label>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <input 
-                            type="color" 
-                            value={settings.highlightAuthorTextColor || '#222222'}
-                            onChange={(e) => updateSettings({ highlightAuthorTextColor: e.target.value })}
-                            style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
-                          />
-                          <input 
-                            type="text" 
-                            value={settings.highlightAuthorTextColor || '#222222'}
-                            onChange={(e) => updateSettings({ highlightAuthorTextColor: e.target.value })}
-                            placeholder="#222222"
-                            style={{ flex: 1, padding: '6px 8px', background: '#090a0f', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '4px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
-                          />
+                        {/* Social Media / Platform Logo Toggle */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <div>
+                            <div style={{ fontSize: 13, fontWeight: 600, color: '#d4d4d4' }}>Show Social Media / Platform Logo</div>
+                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Display platform logo (YouTube, Kick, Twitch) next to the chatter name</div>
+                          </div>
+                          <label className="switch">
+                            <input
+                              type="checkbox"
+                              checked={!!settings.highlightShowPlatformLogo}
+                              onChange={(e) => updateSettings({ highlightShowPlatformLogo: e.target.checked })}
+                            />
+                            <span className="slider"></span>
+                          </label>
                         </div>
-                      </div>
 
-                      {/* Chat Message Box Background */}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                        <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Message Box Background</label>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <input 
-                            type="color" 
-                            value={settings.highlightCommentBgColor || '#222222'}
-                            onChange={(e) => updateSettings({ highlightCommentBgColor: e.target.value })}
-                            style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
-                          />
-                          <input 
-                            type="text" 
-                            value={settings.highlightCommentBgColor || '#222222'}
-                            onChange={(e) => updateSettings({ highlightCommentBgColor: e.target.value })}
-                            placeholder="#222222"
-                            style={{ flex: 1, padding: '6px 8px', background: '#090a0f', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '4px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
-                          />
+                        {/* Show Only First Name Toggle */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <div>
+                            <div style={{ fontSize: 13, fontWeight: 600, color: '#d4d4d4' }}>Show Only First Name</div>
+                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Trim chatter usernames with multiple words to only their first name</div>
+                          </div>
+                          <label className="switch">
+                            <input
+                              type="checkbox"
+                              checked={!!settings.highlightFirstNameOnly}
+                              onChange={(e) => updateSettings({ highlightFirstNameOnly: e.target.checked })}
+                            />
+                            <span className="slider"></span>
+                          </label>
                         </div>
-                      </div>
 
-                      {/* Chat Message Box Text Color */}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                        <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Message Box Text Color</label>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <input 
-                            type="color" 
-                            value={settings.highlightCommentTextColor || '#ffffff'}
-                            onChange={(e) => updateSettings({ highlightCommentTextColor: e.target.value })}
-                            style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
-                          />
-                          <input 
-                            type="text" 
-                            value={settings.highlightCommentTextColor || '#ffffff'}
-                            onChange={(e) => updateSettings({ highlightCommentTextColor: e.target.value })}
-                            placeholder="#ffffff"
-                            style={{ flex: 1, padding: '6px 8px', background: '#090a0f', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '4px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
-                          />
+                        {/* Card Width & Corner Radius Sliders */}
+                        <div className="overlay-color-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>
+                              <span>Card Width</span>
+                              <span style={{ color: '#a1a1aa', fontFamily: 'monospace' }}>{settings.ytSuperchatWidth || 440}px</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={320}
+                              max={560}
+                              step={10}
+                              value={settings.ytSuperchatWidth || 440}
+                              onChange={(e) => updateSettings({ ytSuperchatWidth: parseInt(e.target.value, 10) })}
+                              style={getFilledRangeStyle(settings.ytSuperchatWidth || 440, 320, 560, { width: '100%' })}
+                            />
+                          </div>
+
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>
+                              <span>Corner Radius</span>
+                              <span style={{ color: '#a1a1aa', fontFamily: 'monospace' }}>{settings.ytSuperchatRadius !== undefined ? settings.ytSuperchatRadius : 12}px</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={4}
+                              max={24}
+                              step={1}
+                              value={settings.ytSuperchatRadius !== undefined ? settings.ytSuperchatRadius : 12}
+                              onChange={(e) => updateSettings({ ytSuperchatRadius: parseInt(e.target.value, 10) })}
+                              style={getFilledRangeStyle(settings.ytSuperchatRadius !== undefined ? settings.ytSuperchatRadius : 12, 4, 24, { width: '100%' })}
+                            />
+                          </div>
                         </div>
-                      </div>
-                    </div>
-                  </div>
+
+                        {/* Shared Highlight Overlay Context Theme Color Controls Grid (Memberships, Gifts & Regular Highlights) */}
+                        <div className="overlay-color-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                            <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Header / Author Background</label>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <input
+                                type="color"
+                                value={settings.highlightAuthorBgColor || '#ffa500'}
+                                onChange={(e) => updateSettings({ highlightAuthorBgColor: e.target.value })}
+                                style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
+                              />
+                              <input
+                                type="text"
+                                value={settings.highlightAuthorBgColor || '#ffa500'}
+                                onChange={(e) => updateSettings({ highlightAuthorBgColor: e.target.value })}
+                                placeholder="#ffa500"
+                                style={{ flex: 1, padding: '6px 8px', background: '#000000', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
+                              />
+                            </div>
+                          </div>
+
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                            <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Header / Author Text</label>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <input
+                                type="color"
+                                value={settings.highlightAuthorTextColor || '#222222'}
+                                onChange={(e) => updateSettings({ highlightAuthorTextColor: e.target.value })}
+                                style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
+                              />
+                              <input
+                                type="text"
+                                value={settings.highlightAuthorTextColor || '#222222'}
+                                onChange={(e) => updateSettings({ highlightAuthorTextColor: e.target.value })}
+                                placeholder="#222222"
+                                style={{ flex: 1, padding: '6px 8px', background: '#000000', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
+                              />
+                            </div>
+                          </div>
+
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                            <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Body / Message Background</label>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <input
+                                type="color"
+                                value={settings.highlightCommentBgColor || '#222222'}
+                                onChange={(e) => updateSettings({ highlightCommentBgColor: e.target.value })}
+                                style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
+                              />
+                              <input
+                                type="text"
+                                value={settings.highlightCommentBgColor || '#222222'}
+                                onChange={(e) => updateSettings({ highlightCommentBgColor: e.target.value })}
+                                placeholder="#222222"
+                                style={{ flex: 1, padding: '6px 8px', background: '#000000', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
+                              />
+                            </div>
+                          </div>
+
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                            <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Body / Message Text</label>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <input
+                                type="color"
+                                value={settings.highlightCommentTextColor || '#ffffff'}
+                                onChange={(e) => updateSettings({ highlightCommentTextColor: e.target.value })}
+                                style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
+                              />
+                              <input
+                                type="text"
+                                value={settings.highlightCommentTextColor || '#ffffff'}
+                                onChange={(e) => updateSettings({ highlightCommentTextColor: e.target.value })}
+                                placeholder="#ffffff"
+                                style={{ flex: 1, padding: '6px 8px', background: '#000000', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </motion.div>
+                    ) : (
+                      <motion.div
+                        key="classic-customizer"
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -8 }}
+                        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                        style={{ marginTop: '8px', borderTop: '1px solid rgba(255, 255, 255, 0.1)', paddingTop: '12px', display: 'flex', flexDirection: 'column', gap: '14px' }}
+                      >
+                        <div style={{ fontSize: 12, fontWeight: 700, color: '#ffffff', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                          Highlight Overlay Display &amp; Styling
+                        </div>
+
+                        {/* Social Media / Platform Logo Toggle */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <div>
+                            <div style={{ fontSize: 13, fontWeight: 600, color: '#d4d4d4' }}>Show Social Media / Platform Logo</div>
+                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Display platform logo (YouTube, Kick, Twitch) next to the chatter name</div>
+                          </div>
+                          <label className="switch">
+                            <input 
+                              type="checkbox" 
+                              checked={!!settings.highlightShowPlatformLogo}
+                              onChange={(e) => updateSettings({ highlightShowPlatformLogo: e.target.checked })}
+                            />
+                            <span className="slider"></span>
+                          </label>
+                        </div>
+
+                        {/* Show Only First Name Toggle */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <div>
+                            <div style={{ fontSize: 13, fontWeight: 600, color: '#d4d4d4' }}>Show Only First Name</div>
+                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Trim chatter usernames with multiple words to only their first name</div>
+                          </div>
+                          <label className="switch">
+                            <input 
+                              type="checkbox" 
+                              checked={!!settings.highlightFirstNameOnly}
+                              onChange={(e) => updateSettings({ highlightFirstNameOnly: e.target.checked })}
+                            />
+                            <span className="slider"></span>
+                          </label>
+                        </div>
+
+                        {/* Color Controls Grid */}
+                        <div className="overlay-color-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                          {/* Author Tag Background */}
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                            <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Author Tag Background</label>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <input 
+                                type="color" 
+                                value={settings.highlightAuthorBgColor || '#ffa500'}
+                                onChange={(e) => updateSettings({ highlightAuthorBgColor: e.target.value })}
+                                style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
+                              />
+                              <input 
+                                type="text" 
+                                value={settings.highlightAuthorBgColor || '#ffa500'}
+                                onChange={(e) => updateSettings({ highlightAuthorBgColor: e.target.value })}
+                                placeholder="#ffa500"
+                                style={{ flex: 1, padding: '6px 8px', background: '#000000', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
+                              />
+                            </div>
+                          </div>
+
+                          {/* Author Tag Text Color */}
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                            <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Author Tag Text Color</label>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <input 
+                                type="color" 
+                                value={settings.highlightAuthorTextColor || '#222222'}
+                                onChange={(e) => updateSettings({ highlightAuthorTextColor: e.target.value })}
+                                style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
+                              />
+                              <input 
+                                type="text" 
+                                value={settings.highlightAuthorTextColor || '#222222'}
+                                onChange={(e) => updateSettings({ highlightAuthorTextColor: e.target.value })}
+                                placeholder="#222222"
+                                style={{ flex: 1, padding: '6px 8px', background: '#000000', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
+                              />
+                            </div>
+                          </div>
+
+                          {/* Chat Message Box Background */}
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                            <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Message Box Background</label>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <input 
+                                type="color" 
+                                value={settings.highlightCommentBgColor || '#222222'}
+                                onChange={(e) => updateSettings({ highlightCommentBgColor: e.target.value })}
+                                style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
+                              />
+                              <input 
+                                type="text" 
+                                value={settings.highlightCommentBgColor || '#222222'}
+                                onChange={(e) => updateSettings({ highlightCommentBgColor: e.target.value })}
+                                placeholder="#222222"
+                                style={{ flex: 1, padding: '6px 8px', background: '#000000', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
+                              />
+                            </div>
+                          </div>
+
+                          {/* Chat Message Box Text Color */}
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                            <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Message Box Text Color</label>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <input 
+                                type="color" 
+                                value={settings.highlightCommentTextColor || '#ffffff'}
+                                onChange={(e) => updateSettings({ highlightCommentTextColor: e.target.value })}
+                                style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
+                              />
+                              <input 
+                                type="text" 
+                                value={settings.highlightCommentTextColor || '#ffffff'}
+                                onChange={(e) => updateSettings({ highlightCommentTextColor: e.target.value })}
+                                placeholder="#ffffff"
+                                style={{ flex: 1, padding: '6px 8px', background: '#000000', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               </div>
 
@@ -2153,7 +3004,7 @@ export default function SettingsDrawer({
                   <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                     Copy this link to display continuous live chat feed inside OBS Studio.
                   </span>
-                  <div className="obs-url-box" style={{ background: '#090a0f', padding: '10px', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.06)', fontFamily: 'monospace', fontSize: 12.5, wordBreak: 'break-all' }}>
+                  <div className="obs-url-box" style={{ background: '#000000', padding: '10px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.12)', fontFamily: 'monospace', fontSize: 12.5, wordBreak: 'break-all' }}>
                     {getOverlayUrl()}
                   </div>
                   <button 
@@ -2174,7 +3025,7 @@ export default function SettingsDrawer({
                 <div className="setting-section" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <label style={{ fontSize: 13, fontWeight: 600, color: '#d4d4d4' }}>Message Fade Duration</label>
-                    <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--accent-color, #ff6060)' }}>
+                    <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--accent-color, #ffffff)' }}>
                       {settings.overlayFadeTime === 0 ? 'Never Fade' : `${settings.overlayFadeTime} seconds`}
                     </span>
                   </div>
@@ -2186,7 +3037,7 @@ export default function SettingsDrawer({
                       step="1"
                       value={settings.overlayFadeTime !== undefined ? settings.overlayFadeTime : 10}
                       onChange={(e) => updateSettings({ overlayFadeTime: parseInt(e.target.value) })}
-                      style={{ flex: 1 }}
+                      style={getFilledRangeStyle(settings.overlayFadeTime !== undefined ? settings.overlayFadeTime : 10, 0, 60, { flex: 1 })}
                     />
                   </div>
                   <span style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: '-4px', display: 'block' }}>
@@ -2232,9 +3083,9 @@ export default function SettingsDrawer({
                     style={{
                       width: '100%',
                       height: '80px',
-                      background: '#090a0f',
-                      border: '1px solid rgba(255,255,255,0.1)',
-                      borderRadius: '6px',
+                      background: '#000000',
+                      border: '1px solid rgba(255,255,255,0.12)',
+                      borderRadius: '8px',
                       color: '#fff',
                       fontFamily: 'monospace',
                       fontSize: '11.5px',
@@ -2255,35 +3106,38 @@ export default function SettingsDrawer({
           {/* TAB 7: PREMIUM */}
           {activeTab === 'premium' && (
             <div className="settings-section" id="premium">
-              <div className="settings-section-card" style={{ background: 'linear-gradient(135deg, rgba(255, 96, 96, 0.15) 0%, rgba(181, 28, 28, 0.1) 100%)', borderColor: 'rgba(255, 96, 96, 0.25)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#ff6060', fontSize: '1.25em', fontWeight: 800 }}>
-                  <Gem size={20} /> ProChat Premium
+              <div className="settings-section-card" style={{ background: 'radial-gradient(circle at top right, rgba(255, 255, 255, 0.06), transparent 60%), #0d0d0d', border: '1px solid rgba(255, 255, 255, 0.14)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#ffffff', fontSize: '1.2em', fontWeight: 800 }}>
+                  <Gem size={20} /> MultiChat Pro
                 </div>
-                <div style={{ fontSize: 13.5, color: '#d4d4d4', lineHeight: 1.5, marginTop: 4 }}>
-                  Unlock custom overlays, dedicated chat connections, advanced visual themes, and premium analytics logs to supercharge your stream setup.
+                <div style={{ fontSize: 13.5, color: '#a1a1aa', lineHeight: 1.5, marginTop: 4 }}>
+                  Unlock custom OBS overlays, unlimited multi-platform chat connections, visual themes, and real-time chatter analytics.
                 </div>
                 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 12 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
-                    <span style={{ color: '#ff6060' }}>✦</span> Customized overlay layouts & badges
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 12, color: '#e4e4e7' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                    <span style={{ color: '#ffffff' }}>✦</span> Customized overlay layouts &amp; badges
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
-                    <span style={{ color: '#ff6060' }}>✦</span> Advanced analytics and chatter metrics
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                    <span style={{ color: '#ffffff' }}>✦</span> Advanced analytics &amp; Super Chat insights
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
-                    <span style={{ color: '#ff6060' }}>✦</span> Real-time AI chat translation & insights
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                    <span style={{ color: '#ffffff' }}>✦</span> Zero-API InnerTube.js moderation actions
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
-                    <span style={{ color: '#ff6060' }}>✦</span> Unlimited connected accounts & channels
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                    <span style={{ color: '#ffffff' }}>✦</span> Unlimited connected channels across platforms
                   </div>
                 </div>
 
                 <button 
                   className="add-channel-btn" 
-                  style={{ width: '100%', padding: '10px 0', marginTop: 14, background: '#b51c1c', border: '1px solid rgba(255,255,255,0.1)' }}
+                  style={{ width: '100%', padding: '10px 0', marginTop: 14, background: '#ffffff', color: '#000000', fontWeight: 700 }}
+                  onClick={() => {
+                    window.location.href = '/pricing';
+                  }}
                   type="button"
                 >
-                  Upgrade Now (Free Trial)
+                  View Plans &amp; Pricing
                 </button>
               </div>
             </div>
@@ -2293,32 +3147,52 @@ export default function SettingsDrawer({
           {activeTab === 'account' && (
             <div className="settings-section" id="account">
               <div className="settings-section-card">
-                <div className="settings-header-secondary" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <User size={16} /> User Account Profile
+                <div className="settings-header-secondary" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <img
+                    src="/icons/user.svg"
+                    alt=""
+                    width={16}
+                    height={16}
+                    style={{ width: '16px', height: '16px', objectFit: 'contain', display: 'block', flexShrink: 0 }}
+                  />
+                  <span>Account Profile</span>
                 </div>
                 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 0' }}>
-                  <div style={{ width: 44, height: 44, borderRadius: '50%', background: '#b51c1c', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, fontWeight: 700 }}>
-                    S
+                  <div style={{ width: 44, height: 44, borderRadius: '50%', background: '#000000', border: '1px solid rgba(255,255,255,0.18)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, fontWeight: 700, overflow: 'hidden', flexShrink: 0 }}>
+                    {user?.avatar && (user.avatar.startsWith('http://') || user.avatar.startsWith('https://') || user.avatar.startsWith('data:')) ? (
+                      <img src={user.avatar} alt={user?.username || 'User'} style={{ width: '100%', height: '100%', objectFit: 'cover' }} referrerPolicy="no-referrer" />
+                    ) : (
+                      (user?.username || 'S').charAt(0).toUpperCase()
+                    )}
                   </div>
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: 15.5 }}>Streamer_User</div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>user@prochat.gg</div>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: 15.5, color: '#ffffff' }}>{user?.username || 'Streamer'}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{currentUserEmail || 'Connected MultiChat Session'}</div>
                   </div>
                 </div>
 
-                <div style={{ borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: 10, marginTop: 5 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5, marginBottom: 6 }}>
-                    <span style={{ color: 'var(--text-muted)' }}>Subscription:</span>
-                    <span style={{ fontWeight: 600, color: 'var(--accent-color, #ff6060)' }}>Basic (Free)</span>
+                <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 12, marginTop: 4, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5 }}>
+                    <span style={{ color: 'var(--text-muted)' }}>Active Channels:</span>
+                    <span style={{ fontWeight: 600, color: '#ffffff' }}>{activeChannels.filter(ch => ch.enabled).length}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5 }}>
-                    <span style={{ color: 'var(--text-muted)' }}>Joined Date:</span>
-                    <span>June 2026</span>
+                    <span style={{ color: 'var(--text-muted)' }}>YouTube InnerTube:</span>
+                    <span style={{ fontWeight: 600, color: (youtubeConnected || settings?.youtubeConnected) ? '#10b981' : '#a1a1aa' }}>
+                      {(youtubeConnected || settings?.youtubeConnected) ? 'Connected' : 'Not linked'}
+                    </span>
                   </div>
                 </div>
 
-                <button className="add-channel-btn" style={{ width: '100%', marginTop: 12, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }} type="button">
+                <button
+                  className="settings-signout-btn"
+                  onClick={() => {
+                    onClose();
+                    if (onLogout) onLogout();
+                  }}
+                  type="button"
+                >
                   Sign Out
                 </button>
               </div>
@@ -2334,8 +3208,57 @@ export default function SettingsDrawer({
           userEmail={currentUserEmail} 
           onConnected={() => setYoutubeConnected(true)} 
         />
+
+        {/* Kick Disconnect Confirmation Modal */}
+        <PortalModal
+          isOpen={isKickDisconnectModalOpen}
+          onClose={() => setIsKickDisconnectModalOpen(false)}
+          zIndex={10000}
+          className="max-w-md"
+        >
+          <div className="bg-[#0d0d0d] border border-white/[0.12] rounded-2xl p-6 shadow-[0_24px_60px_rgba(0,0,0,0.98),inset_0_1px_0_rgba(255,255,255,0.08)] relative">
+            <button
+              type="button"
+              onClick={() => setIsKickDisconnectModalOpen(false)}
+              className="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <div className="flex flex-col items-center text-center">
+              <img src="/warning.svg" alt="Confirm Disconnect" className="w-12 h-12 mb-4 object-contain" />
+              <h3 className="text-lg font-bold font-outfit text-white mb-2">
+                Disconnect Kick Account?
+              </h3>
+              <p className="text-xs text-zinc-400 leading-relaxed mb-6">
+                Disconnect Kick account{' '}
+                <span className="text-white font-semibold">
+                  @{(typeof window !== 'undefined' && localStorage.getItem('prochat_kick_username')) || 'Kick User'}
+                </span>
+                ? You can reconnect again anytime.
+              </p>
+              <div className="flex items-center gap-3 w-full">
+                <button
+                  type="button"
+                  onClick={() => setIsKickDisconnectModalOpen(false)}
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-black border border-white/[0.12] hover:border-white/[0.25] text-xs font-semibold text-zinc-300 hover:text-white transition-all cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmKickDisconnect}
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-bold text-white transition-all cursor-pointer"
+                >
+                  Disconnect
+                </button>
+              </div>
+            </div>
+          </div>
+        </PortalModal>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

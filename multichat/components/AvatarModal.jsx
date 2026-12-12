@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, ExternalLink, User } from 'lucide-react';
 import PlatformLogo from './PlatformLogo';
 
@@ -100,7 +101,9 @@ export default function AvatarModal({ user, onClose }) {
     }
   };
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <div 
       className="avatar-modal-overlay"
       onClick={onClose}
@@ -109,7 +112,7 @@ export default function AvatarModal({ user, onClose }) {
         inset: 0,
         backgroundColor: 'rgba(0, 0, 0, 0.85)',
         backdropFilter: 'blur(12px)',
-        zIndex: 999999,
+        zIndex: 99999,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -124,10 +127,10 @@ export default function AvatarModal({ user, onClose }) {
           position: 'relative',
           width: '100%',
           maxWidth: '420px',
-          backgroundColor: '#101116',
-          border: '1px solid rgba(255, 255, 255, 0.14)',
+          backgroundColor: '#0d0d0d',
+          border: '1px solid rgba(255, 255, 255, 0.12)',
           borderRadius: '24px',
-          boxShadow: '0 28px 70px rgba(0, 0, 0, 0.95), 0 0 50px rgba(255, 165, 0, 0.18)',
+          boxShadow: '0 28px 70px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.08)',
           overflow: 'hidden',
           display: 'flex',
           flexDirection: 'column',
@@ -228,8 +231,8 @@ export default function AvatarModal({ user, onClose }) {
               position: 'absolute',
               bottom: '8px',
               right: '8px',
-              backgroundColor: '#090a0f',
-              border: '2px solid #18181b',
+              backgroundColor: '#000000',
+              border: '1px solid rgba(255, 255, 255, 0.14)',
               borderRadius: '50%',
               width: '42px',
               height: '42px',
@@ -311,9 +314,9 @@ export default function AvatarModal({ user, onClose }) {
                 transition: 'all 0.15s ease'
               }}
               onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.16)';
-                e.currentTarget.style.color = '#38bdf8';
-                e.currentTarget.style.borderColor = 'rgba(56, 189, 248, 0.4)';
+                e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.14)';
+                e.currentTarget.style.color = '#ffffff';
+                e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.24)';
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.08)';
@@ -328,6 +331,7 @@ export default function AvatarModal({ user, onClose }) {
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

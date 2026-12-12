@@ -57,7 +57,7 @@ export default function AnimatedDropdown({
     <OnClickOutside onClickOutside={() => setIsOpen(false)}>
       <div
         data-state={isOpen ? 'open' : 'closed'}
-        className={cn('group relative inline-block custom-animated-dropdown', className)}
+        className={cn('group relative inline-block custom-animated-dropdown', isOpen ? 'z-[65]' : 'z-20', className)}
       >
         <Button
           variant='outline'
@@ -94,12 +94,12 @@ export default function AnimatedDropdown({
                 ease: 'easeOut',
               }}
               className={cn(
-                'absolute top-[calc(100%+0.5rem)] z-50 w-fit min-w-full dropdown-menu',
+                'absolute top-[calc(100%+0.5rem)] z-[130] w-fit min-w-full dropdown-menu',
                 align === 'left' ? 'left-0 translate-x-0' : align === 'right' ? 'right-0 left-auto translate-x-0' : 'left-1/2 -translate-x-1/2',
-                'overflow-hidden rounded-md',
-                'bg-slate-100 dark:bg-zinc-900',
-                'border-2 border-slate-200 dark:border-zinc-800',
-                'shadow-lg'
+                'overflow-hidden rounded-xl',
+                'bg-[#0d0d0d]',
+                'border border-white/[0.12]',
+                'shadow-[0_20px_45px_rgba(0,0,0,0.96),inset_0_1px_0_rgba(255,255,255,0.08)]'
               )}
             >
               <motion.div
@@ -130,10 +130,10 @@ export default function AnimatedDropdown({
                         className={cn(
                           'inline-block w-full px-3 py-2 text-sm text-left dropdown-item',
                           item.value === value && 'active',
-                          'border-b-2 border-slate-200 last:border-b-0 dark:border-zinc-800',
-                          'bg-slate-50 hover:bg-slate-200 dark:bg-zinc-900 dark:hover:bg-zinc-800',
+                          'border-b border-white/[0.06] last:border-b-0',
+                          'bg-[#0d0d0d] hover:bg-white/[0.08]',
                           'transition-colors duration-150',
-                          'text-foreground no-underline'
+                          'text-zinc-200 hover:text-white no-underline'
                         )}
                       >
                         <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -158,10 +158,10 @@ export default function AnimatedDropdown({
                       }}
                       className={cn(
                         'inline-block w-full px-3 py-2 text-sm dropdown-item',
-                        'border-b-2 border-slate-200 last:border-b-0 dark:border-zinc-800',
-                        'bg-slate-50 hover:bg-slate-200 dark:bg-zinc-900 dark:hover:bg-zinc-800',
+                        'border-b border-white/[0.06] last:border-b-0',
+                        'bg-[#0d0d0d] hover:bg-white/[0.08]',
                         'transition-colors duration-150',
-                        'text-foreground no-underline'
+                        'text-zinc-200 hover:text-white no-underline'
                       )}
                     >
                       <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>

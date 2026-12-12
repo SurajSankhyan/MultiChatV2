@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { X, Copy, Check, Download, RefreshCw, Key, ShieldCheck, Monitor, Apple, CheckCircle2, Clock, AlertCircle } from 'lucide-react';
 import { multichatSupabase as supabase } from '@/lib/supabase';
+import { PortalModal } from '@/components/ui/PortalModal';
+import { PortalToast } from '@/components/ui/PortalToast';
 
 export default function PairingCodeModal({ isOpen, onClose, userEmail = '', onConnected }) {
   const [pairingCode, setPairingCode] = useState(null);
@@ -10,6 +12,12 @@ export default function PairingCodeModal({ isOpen, onClose, userEmail = '', onCo
   const [copied, setCopied] = useState(false);
   const [connectedChannel, setConnectedChannel] = useState(null);
   const [linkedChannel, setLinkedChannel] = useState(null);
+  const [toast, setToast] = useState({ open: false, title: '', message: '', variant: 'info' });
+
+  const showToast = (title, message, variant = 'info') => {
+    setToast({ open: true, title, message, variant });
+    setTimeout(() => setToast((prev) => ({ ...prev, open: false })), 3500);
+  };
 
   // Helper to format 8-digit pairing code: XXXX-XXXX (e.g. 7964-9296)
   const generateCodeString = () => {
@@ -20,7 +28,7 @@ export default function PairingCodeModal({ isOpen, onClose, userEmail = '', onCo
   // Generate code and save to Supabase
   const handleGenerateCode = async () => {
     if (!userEmail) {
-      alert('Please log in to generate a YouTube pairing code.');
+      showToast('Sign In Required', 'Please log in to generate a YouTube pairing code.', 'error');
       return;
     }
     setIsGenerating(true);
@@ -164,14 +172,17 @@ export default function PairingCodeModal({ isOpen, onClose, userEmail = '', onCo
   };
 
   return (
-    <div 
-      className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
-      onClick={onClose}
-    >
-      <div 
-        className="relative w-full max-w-lg overflow-hidden bg-[#0A0B10] border border-white/10 rounded-2xl shadow-2xl p-6 sm:p-8 text-white max-h-[90vh] overflow-y-auto"
-        onClick={e => e.stopPropagation()}
+    <>
+      <PortalModal
+        isOpen={isOpen}
+        onClose={onClose}
+        zIndex={10000}
+        className="max-w-lg"
       >
+        <div
+          className="relative w-full overflow-hidden bg-[#0d0d0d] border border-white/[0.12] rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.98),inset_0_1px_0_rgba(255,255,255,0.08)] p-6 sm:p-8 text-white max-h-[90vh] overflow-y-auto"
+          onClick={e => e.stopPropagation()}
+        >
         {/* Close Button */}
         <button 
           onClick={onClose}
@@ -285,8 +296,9 @@ export default function PairingCodeModal({ isOpen, onClose, userEmail = '', onCo
                   <Download size={15} /> Download for Windows (.exe)
                 </a>
                 <button 
-                  onClick={() => alert('Mac OS support: Download the StreamClips-Connect app and paste the 16-digit code inside.')}
-                  className="py-2.5 px-4 bg-white/5 hover:bg-white/10 text-slate-300 rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-white/10 transition-colors"
+                  type="button"
+                  onClick={() => showToast('macOS App', 'Download the StreamClips-Connect app and paste the pairing code inside.', 'info')}
+                  className="py-2.5 px-4 bg-white/5 hover:bg-white/10 text-zinc-300 rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-white/10 transition-colors cursor-pointer"
                 >
                   <Apple size={14} /> Download for Mac
                 </button>
@@ -362,11 +374,19 @@ export default function PairingCodeModal({ isOpen, onClose, userEmail = '', onCo
         )}
 
         {/* Footer Note */}
-        <div className="mt-4 text-center text-[11px] text-slate-500 flex items-center justify-center gap-1.5">
+        <div className="mt-4 text-center text-[11px] text-zinc-500 flex items-center justify-center gap-1.5">
           <ShieldCheck size={14} className="text-emerald-500" />
           <span>Single-use 5-minute passcode • Auto-destroyed upon connection</span>
         </div>
-      </div>
-    </div>
+        </div>
+      </PortalModal>
+
+      <PortalToast
+        isVisible={toast.open}
+        title={toast.title}
+        message={toast.message}
+        variant={toast.variant}
+      />
+    </>
   );
 }

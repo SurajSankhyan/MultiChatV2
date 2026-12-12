@@ -4,33 +4,75 @@ const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With',
-  'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0'
+  'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
 };
 
-// Global in-memory highlight state for cross-window / cross-session / OBS syncing
-let globalHighlightState: {
+interface HighlightEventItem {
+  seq: number;
   eventId: string;
   command: 'show' | 'hide';
   data?: any;
   updatedAt: number;
-} = {
-  eventId: 'initial',
-  command: 'hide',
-  updatedAt: Date.now()
+}
+
+interface HighlightStoreState {
+  seq: number;
+  eventId: string;
+  command: 'show' | 'hide';
+  data?: any;
+  events: HighlightEventItem[];
+  overlayConfig?: Record<string, any> | null;
+  configVersion: number;
+  updatedAt: number;
+}
+
+const globalForHighlight = globalThis as typeof globalThis & {
+  __multichatHighlightState?: HighlightStoreState;
 };
+
+function getState(): HighlightStoreState {
+  if (!globalForHighlight.__multichatHighlightState) {
+    globalForHighlight.__multichatHighlightState = {
+      seq: 0,
+      eventId: 'initial',
+      command: 'hide',
+      data: null,
+      events: [],
+      overlayConfig: null,
+      configVersion: 0,
+      updatedAt: Date.now(),
+    };
+  }
+  return globalForHighlight.__multichatHighlightState;
+}
 
 export async function OPTIONS() {
   return new NextResponse(null, {
     status: 204,
-    headers: corsHeaders
+    headers: corsHeaders,
   });
 }
 
 export async function GET(req: NextRequest) {
+  const state = getState();
+  const sinceSeqParam = req.nextUrl.searchParams.get('sinceSeq');
+  const sinceSeq = sinceSeqParam !== null ? parseInt(sinceSeqParam, 10) : NaN;
+  const pendingEvents =
+    !isNaN(sinceSeq) && sinceSeq >= 0
+      ? state.events.filter((ev) => ev.seq > sinceSeq)
+      : state.events;
+
   return NextResponse.json(
     {
       success: true,
-      ...globalHighlightState
+      seq: state.seq,
+      eventId: state.eventId,
+      command: state.command,
+      data: state.data,
+      events: pendingEvents,
+      overlayConfig: state.overlayConfig,
+      configVersion: state.configVersion,
+      updatedAt: state.updatedAt,
     },
     { headers: corsHeaders }
   );
@@ -39,26 +81,74 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const command = body?.command === 'hide' ? 'hide' : 'show';
-    const data = body?.data || null;
+    const state = getState();
+    const incomingCmd = body?.command;
 
-    globalHighlightState = {
-      eventId: `hl_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      command,
-      data,
-      updatedAt: Date.now()
-    };
+    if (body?.overlayConfig && typeof body.overlayConfig === 'object') {
+      state.overlayConfig = {
+        ...(state.overlayConfig || {}),
+        ...body.overlayConfig,
+      };
+      state.configVersion += 1;
+    }
+
+    if (incomingCmd === 'config') {
+      state.updatedAt = Date.now();
+      return NextResponse.json(
+        {
+          success: true,
+          seq: state.seq,
+          eventId: state.eventId,
+          command: state.command,
+          data: state.data,
+          overlayConfig: state.overlayConfig,
+          configVersion: state.configVersion,
+          updatedAt: state.updatedAt,
+        },
+        { headers: corsHeaders }
+      );
+    }
+
+    const command: 'show' | 'hide' = incomingCmd === 'hide' ? 'hide' : 'show';
+    const data = command === 'show' ? body?.data || null : null;
+    const eventId =
+      typeof body?.eventId === 'string' && body.eventId.trim()
+        ? body.eventId.trim()
+        : `hl_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+
+    const now = Date.now();
+    state.seq += 1;
+    state.eventId = eventId;
+    state.command = command;
+    state.data = data;
+    state.updatedAt = now;
+
+    if (command === 'hide') {
+      // Clear active event history once hidden, keeping just this hide marker
+      state.events = [{ seq: state.seq, eventId, command, data: null, updatedAt: now }];
+    } else {
+      state.events.push({ seq: state.seq, eventId, command, data, updatedAt: now });
+      if (state.events.length > 30) {
+        state.events = state.events.slice(-30);
+      }
+    }
 
     return NextResponse.json(
       {
         success: true,
-        ...globalHighlightState
+        seq: state.seq,
+        eventId: state.eventId,
+        command: state.command,
+        data: state.data,
+        overlayConfig: state.overlayConfig,
+        configVersion: state.configVersion,
+        updatedAt: state.updatedAt,
       },
       { headers: corsHeaders }
     );
   } catch (err: any) {
     return NextResponse.json(
-      { success: false, error: err.message },
+      { success: false, error: err?.message || 'Invalid highlight payload' },
       { status: 400, headers: corsHeaders }
     );
   }

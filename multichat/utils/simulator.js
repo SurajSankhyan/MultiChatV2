@@ -62,8 +62,10 @@ export class ChatSimulator {
     
     // Create generation loop for each active channel
     channels.forEach(ch => {
-      // High-speed generation loop for demo mode
-      const speedMs = 300 + Math.random() * 300;
+      // Slightly slower, readable chat cadence for YouTube demo chats
+      const speedMs = ch.platform === 'youtube'
+        ? 1400 + Math.random() * 1400
+        : 300 + Math.random() * 300;
       
       const intervalId = setInterval(() => {
         if (!this.isRunning) return;
@@ -72,11 +74,14 @@ export class ChatSimulator {
 
       this.intervals.push(intervalId);
       
-      // High-speed Special Events (Subscriptions, Tips) every 3-5 seconds
+      // Special Events (Super Chats, Subscriptions, Gifts)
+      const eventDelayMs = ch.platform === 'youtube'
+        ? 4500 + Math.random() * 3000
+        : 3000 + Math.random() * 2000;
       const eventIntervalId = setInterval(() => {
         if (!this.isRunning) return;
         this.generateSpecialEvent(ch.name, ch.platform);
-      }, 3000 + Math.random() * 2000);
+      }, eventDelayMs);
       
       this.intervals.push(eventIntervalId);
     });

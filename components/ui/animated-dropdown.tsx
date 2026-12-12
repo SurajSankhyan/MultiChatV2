@@ -91,11 +91,11 @@ export default function AnimatedDropdown({
                 ease: 'easeOut',
               }}
               className={cn(
-                'absolute top-[calc(100%+0.5rem)] left-1/2 z-50 w-fit min-w-full -translate-x-1/2',
-                'overflow-hidden rounded-md',
-                'bg-slate-100 dark:bg-zinc-900',
-                'border-2 border-slate-200 dark:border-zinc-800',
-                'shadow-lg'
+                'absolute top-[calc(100%+0.5rem)] left-1/2 z-[130] w-fit min-w-full -translate-x-1/2',
+                'overflow-hidden rounded-xl',
+                'bg-[#0d0d0d]',
+                'border border-white/[0.12]',
+                'shadow-[0_20px_45px_rgba(0,0,0,0.96),inset_0_1px_0_rgba(255,255,255,0.08)]'
               )}
             >
               <motion.div
@@ -119,10 +119,10 @@ export default function AnimatedDropdown({
                     }}
                     className={cn(
                       'inline-block w-full px-3 py-2 text-sm',
-                      'border-b-2 border-slate-200 last:border-b-0 dark:border-zinc-800',
-                      'bg-slate-50 hover:bg-slate-200 dark:bg-zinc-900 dark:hover:bg-zinc-800',
+                      'border-b border-white/[0.06] last:border-b-0',
+                      'bg-[#0d0d0d] hover:bg-white/[0.08]',
                       'transition-colors duration-150',
-                      'text-foreground no-underline'
+                      'text-zinc-200 hover:text-white no-underline'
                     )}
                   >
                     {item.name}

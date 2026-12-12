@@ -2,6 +2,9 @@ import React, { useState, useEffect } from 'react';
 import ChatDashboard from './components/ChatDashboard';
 import OverlayView from './components/OverlayView';
 import { TooltipProvider } from './components/ui/interfaces-tooltip';
+import { PortalToast } from '@/components/ui/PortalToast';
+
+export const IS_TEST_MODE = false;
 
 const DEFAULT_SETTINGS = {
   theme: 'default',
@@ -22,6 +25,16 @@ const DEFAULT_SETTINGS = {
   randomNameColors: false,
   hideBotMessages: false,
   overlayFadeTime: 10,
+  highlightOverlayType: 'classic',
+  ytSuperchatUseTierColors: true,
+  ytSuperchatAutoTrigger: true,
+  ytSuperchatMaxVisible: 3,
+  ytSuperchatWidth: 440,
+  ytSuperchatRadius: 12,
+  ytSuperchatHeaderBg: '#1565C0',
+  ytSuperchatHeaderColor: '#ffffff',
+  ytSuperchatBodyBg: '#1E88E5',
+  ytSuperchatBodyColor: '#ffffff',
   enableTts: false,
   enableSuperchatTts: false,
   ttsIgnoreBots: true,
@@ -60,17 +73,17 @@ class DashboardErrorBoundary extends React.Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div style={{ padding: '24px', color: '#f87171', background: '#18181b', borderRadius: '12px', margin: '24px', fontFamily: 'sans-serif' }}>
+        <div style={{ padding: '24px', color: '#f87171', background: '#0d0d0d', border: '1px solid rgba(255, 255, 255, 0.12)', borderRadius: '16px', margin: '24px', fontFamily: 'sans-serif', boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.08)' }}>
           <h3 style={{ color: '#ef4444', marginBottom: '8px' }}>⚠️ Dashboard Component Render Warning</h3>
           <p style={{ color: '#e4e4e7', fontSize: '14px', marginBottom: '12px' }}>An isolated error occurred while rendering chat messages. The rest of the workspace remains active.</p>
-          <pre style={{ whiteSpace: 'pre-wrap', background: '#09090b', padding: '12px', borderRadius: '6px', fontSize: '12px', color: '#fca5a5' }}>
+          <pre style={{ whiteSpace: 'pre-wrap', background: '#000000', border: '1px solid rgba(255, 255, 255, 0.12)', padding: '12px', borderRadius: '8px', fontSize: '12px', color: '#fca5a5' }}>
             {this.state.error?.toString()}
           </pre>
           <button 
             onClick={() => this.setState({ hasError: false, error: null })} 
-            style={{ marginTop: '16px', padding: '8px 16px', background: '#3b82f6', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 600 }}
+            style={{ marginTop: '16px', padding: '8px 16px', background: '#ffffff', color: '#000000', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 700 }}
           >
-            Clear & Resume Feed
+            Clear &amp; Resume Feed
           </button>
         </div>
       );
@@ -80,7 +93,13 @@ class DashboardErrorBoundary extends React.Component {
 }
 
 export default function App({ logout }) {
-  const modeDemo = false;
+  const [toast, setToast] = useState({ open: false, title: '', message: '', variant: 'info' });
+  const showToast = React.useCallback((title, message, variant = 'info') => {
+    setToast({ open: true, title, message, variant });
+    setTimeout(() => setToast((prev) => ({ ...prev, open: false })), 4000);
+  }, []);
+
+  const modeDemo = IS_TEST_MODE;
   const [page, setPage] = useState(() => {
     if (typeof window !== 'undefined') {
       const path = window.location.pathname.toLowerCase();
@@ -225,9 +244,7 @@ export default function App({ logout }) {
   useEffect(() => {
     if (modeDemo) {
       setActiveChannels([
-        { id: 'demo-youtube', name: 'DemoStreamerYT', platform: 'youtube', enabled: true },
-        { id: 'demo-twitch', name: 'DemoStreamerTwitch', platform: 'twitch', enabled: true },
-        { id: 'demo-kick', name: 'DemoStreamerKick', platform: 'kick', enabled: true }
+        { id: 'demo-youtube', name: 'DemoStreamerYT', platform: 'youtube', enabled: true }
       ]);
     } else {
       const storedChannels = localStorage.getItem('prochat_channels');
@@ -599,7 +616,7 @@ export default function App({ logout }) {
       const kickError = searchParams.get('kick_error') || hashParams.get('kick_error');
 
       if (kickError) {
-        alert(`Kick Connection Notice: ${decodeURIComponent(kickError)}`);
+        showToast('Kick Connection Notice', decodeURIComponent(kickError), 'error');
         const cleanUrl = window.location.pathname;
         window.history.replaceState({}, document.title, cleanUrl);
         return;
@@ -752,7 +769,7 @@ export default function App({ logout }) {
         }
 
         if (isKickConnected) {
-          alert(`🎉 Kick Account (@${kickUser || 'connected'}) Connected Successfully!`);
+          showToast('Kick Connected', `Kick account @${kickUser || 'connected'} connected successfully.`, 'success');
           const cleanUrl = window.location.pathname;
           window.history.replaceState({}, document.title, cleanUrl);
         }
@@ -872,6 +889,12 @@ export default function App({ logout }) {
       <TooltipProvider delayDuration={150}>
         {renderPage()}
       </TooltipProvider>
+      <PortalToast
+        isVisible={toast.open}
+        title={toast.title}
+        message={toast.message}
+        variant={toast.variant}
+      />
     </DashboardErrorBoundary>
   );
 }

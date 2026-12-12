@@ -158,8 +158,8 @@ export function Header() {
 	return (
 		<>
 			<header
-				className={cn('sticky top-0 z-50 w-full border-b border-transparent transition-all duration-300', {
-					'bg-[#0a0b14]/80 border-white/[0.08] backdrop-blur-md shadow-lg': scrolled,
+				className={cn('sticky top-0 z-[150] w-full border-b border-transparent transition-all duration-300', {
+					'bg-black/80 border-white/[0.12] backdrop-blur-md shadow-lg': scrolled,
 				})}
 			>
 				<nav className="mx-auto flex h-14 w-full max-w-none items-center justify-between px-6 md:px-12">
@@ -189,7 +189,7 @@ export function Header() {
 						<Button 
 							variant="outline" 
 							onClick={() => setSetupOpen(true)} 
-							className="border-purple-500/30 bg-purple-500/10 text-purple-300 hover:text-white hover:bg-purple-600/20 hover:border-purple-500/50 rounded-lg text-sm font-semibold px-4 h-9"
+							className="border-white/[0.12] bg-[#0d0d0d] text-zinc-200 hover:text-white hover:bg-white/10 hover:border-white/25 rounded-lg text-sm font-semibold px-4 h-9"
 						>
 							Setup Guide
 						</Button>
@@ -329,25 +329,25 @@ export function Header() {
 
 			{/* Setup Guide Modal */}
 			{setupOpen && createPortal(
-				<div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-200">
+				<div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in duration-200">
 					<div className="absolute inset-0" onClick={() => setSetupOpen(false)}></div>
-					<div className="relative w-full max-w-2xl bg-slate-950/95 border border-white/10 rounded-3xl p-8 md:p-10 shadow-2xl text-white flex flex-col gap-6 animate-in zoom-in-95 duration-200">
-						<button onClick={() => setSetupOpen(false)} className="absolute top-4 right-4 w-8 h-8 rounded-full border border-white/10 bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white flex items-center justify-center transition-all active:scale-90">
+					<div className="relative w-full max-w-2xl bg-[#0d0d0d] border border-white/[0.12] rounded-3xl p-8 md:p-10 shadow-[0_24px_60px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.08)] text-white flex flex-col gap-6 animate-in zoom-in-95 duration-200">
+						<button onClick={() => setSetupOpen(false)} className="absolute top-4 right-4 w-8 h-8 rounded-full border border-white/10 bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition-all active:scale-90">
 							<svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
 								<path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12"></path>
 							</svg>
 						</button>
 
 						<div className="flex items-center gap-3">
-							<span className="px-3 py-1 text-xs font-bold uppercase tracking-wider bg-purple-500/20 text-purple-400 border border-purple-500/30 rounded-full">Setup Guide</span>
-							<h2 className="text-2xl font-extrabold tracking-tight">Add Clip commands to your Stream</h2>
+							<span className="px-3 py-1 text-xs font-bold uppercase tracking-wider bg-white/10 text-white border border-white/15 rounded-full">Setup Guide</span>
+							<h2 className="text-2xl font-extrabold font-outfit tracking-tight">Add Clip commands to your Stream</h2>
 						</div>
 						
-						<p className="text-slate-400 leading-relaxed text-sm md:text-base">Simply copy the command below and add it to your channel chat via Nightbot to let your moderators and viewers save timestamps instantly:</p>
+						<p className="text-zinc-400 leading-relaxed text-sm md:text-base">Simply copy the command below and add it to your channel chat via Nightbot to let your moderators and viewers save timestamps instantly:</p>
 						
-						<div className="bg-black/60 border border-white/5 rounded-2xl p-4 md:p-6 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
-							<code className="text-xs md:text-sm font-mono text-purple-300 break-all select-all flex-grow p-1">{nightbotCommand}</code>
-							<button onClick={handleCopy} className={cn("px-6 py-3 text-white rounded-xl text-sm font-semibold transition-all active:scale-95 shadow-lg flex-shrink-0", copied ? "bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/20" : "bg-purple-600 hover:bg-purple-500 shadow-purple-600/20")}>
+						<div className="bg-black border border-white/[0.12] rounded-2xl p-4 md:p-6 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+							<code className="text-xs md:text-sm font-mono text-zinc-200 break-all select-all flex-grow p-1">{nightbotCommand}</code>
+							<button onClick={handleCopy} className={cn("px-6 py-3 rounded-xl text-sm font-bold transition-all active:scale-95 shadow-lg flex-shrink-0", copied ? "bg-emerald-500 text-white hover:bg-emerald-400" : "bg-white text-black hover:bg-zinc-200")}>
 								{copied ? 'Copied!' : 'Copy'}
 							</button>
 						</div>
@@ -358,18 +358,18 @@ export function Header() {
 
 			{/* Authentication Modal */}
 			{authOpen && createPortal(
-				<div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-200">
+				<div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in duration-200">
 					<div className="absolute inset-0" onClick={() => setAuthOpen(false)}></div>
-					<div className="relative w-full max-w-md bg-slate-950/95 border border-white/10 rounded-3xl p-8 md:p-10 shadow-2xl text-white flex flex-col gap-6 animate-in zoom-in-95 duration-200">
-						<button onClick={() => setAuthOpen(false)} className="absolute top-4 right-4 w-8 h-8 rounded-full border border-white/10 bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white flex items-center justify-center transition-all active:scale-90">
+					<div className="relative w-full max-w-md bg-[#0d0d0d] border border-white/[0.12] rounded-3xl p-8 md:p-10 shadow-[0_24px_60px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.08)] text-white flex flex-col gap-6 animate-in zoom-in-95 duration-200">
+						<button onClick={() => setAuthOpen(false)} className="absolute top-4 right-4 w-8 h-8 rounded-full border border-white/10 bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition-all active:scale-90">
 							<svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
 								<path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12"></path>
 							</svg>
 						</button>
 
 						<div className="flex flex-col gap-1.5">
-							<span className="text-xs font-bold uppercase tracking-wider text-purple-400">Creator Panel</span>
-							<h2 className="text-2xl font-extrabold tracking-tight">
+							<span className="text-xs font-bold uppercase tracking-wider text-zinc-400">Creator Panel</span>
+							<h2 className="text-2xl font-extrabold font-outfit tracking-tight">
 								{isSignUp ? 'Creator Sign Up' : 'Creator Login'}
 							</h2>
 						</div>
@@ -382,7 +382,7 @@ export function Header() {
 									</svg>
 								</div>
 								<h3 className="text-lg font-bold text-white">Sign Up Successful!</h3>
-								<p className="text-sm text-slate-400">Switching to login mode...</p>
+								<p className="text-sm text-zinc-400">Switching to login mode...</p>
 							</div>
 						) : (
 							<form onSubmit={handleAuthSubmit} className="flex flex-col gap-4">
@@ -393,39 +393,39 @@ export function Header() {
 								)}
 
 								<div className="flex flex-col gap-1.5">
-									<label className="text-xs font-bold text-slate-400 uppercase tracking-wide">Email Address</label>
+									<label className="text-xs font-bold text-zinc-400 uppercase tracking-wide">Email Address</label>
 									<input 
 										type="email" 
 										required 
 										value={email}
 										onChange={(e) => setEmail(e.target.value)}
 										placeholder="creator@example.com" 
-										className="w-full h-11 px-4 rounded-xl border border-white/10 bg-white/5 text-sm placeholder:text-slate-500 focus:outline-none focus:border-purple-500/50 focus:ring-1 focus:ring-purple-500/30 transition-all text-white" 
+										className="w-full h-11 px-4 rounded-xl border border-white/[0.12] bg-black text-sm placeholder:text-zinc-500 focus:outline-none focus:border-white/35 transition-all text-white" 
 									/>
 								</div>
 
 								<div className="flex flex-col gap-1.5">
-									<label className="text-xs font-bold text-slate-400 uppercase tracking-wide">Password</label>
+									<label className="text-xs font-bold text-zinc-400 uppercase tracking-wide">Password</label>
 									<input 
 										type="password" 
 										required 
 										value={password}
 										onChange={(e) => setPassword(e.target.value)}
 										placeholder="••••••••" 
-										className="w-full h-11 px-4 rounded-xl border border-white/10 bg-white/5 text-sm placeholder:text-slate-500 focus:outline-none focus:border-purple-500/50 focus:ring-1 focus:ring-purple-500/30 transition-all text-white" 
+										className="w-full h-11 px-4 rounded-xl border border-white/[0.12] bg-black text-sm placeholder:text-zinc-500 focus:outline-none focus:border-white/35 transition-all text-white" 
 									/>
 								</div>
 
 								{isSignUp && (
 									<div className="flex flex-col gap-1.5">
-										<label className="text-xs font-bold text-slate-400 uppercase tracking-wide">YouTube Channel ID</label>
+										<label className="text-xs font-bold text-zinc-400 uppercase tracking-wide">YouTube Channel ID</label>
 										<input 
 											type="text" 
 											required 
 											value={channelId}
 											onChange={(e) => setChannelId(e.target.value)}
 											placeholder="UCxxxxxxxxxxxx" 
-											className="w-full h-11 px-4 rounded-xl border border-white/10 bg-white/5 text-sm placeholder:text-slate-500 focus:outline-none focus:border-purple-500/50 focus:ring-1 focus:ring-purple-500/30 transition-all text-white" 
+											className="w-full h-11 px-4 rounded-xl border border-white/[0.12] bg-black text-sm placeholder:text-zinc-500 focus:outline-none focus:border-white/35 transition-all text-white" 
 										/>
 									</div>
 								)}
@@ -433,7 +433,7 @@ export function Header() {
 								<Button 
 									type="submit" 
 									disabled={authLoading}
-									className="w-full h-11 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-sm font-bold shadow-lg shadow-purple-600/20 transition-all duration-200 mt-2 flex items-center justify-center gap-2"
+									className="w-full h-11 bg-white hover:bg-zinc-200 text-black rounded-xl text-sm font-bold shadow-lg transition-all duration-200 mt-2 flex items-center justify-center gap-2"
 								>
 									{authLoading ? (
 										<svg className="animate-spin h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">

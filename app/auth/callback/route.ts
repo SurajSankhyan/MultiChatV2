@@ -147,6 +147,11 @@ export async function GET(request: Request) {
     const { data: { user, session }, error } = await supabase.auth.exchangeCodeForSession(code)
 
     if (!error && user) {
+      const cleanNext = (next || '').split('?')[0].split('#')[0];
+      if (cleanNext === '/update-password') {
+        return NextResponse.redirect(`${canonicalOrigin}/update-password`);
+      }
+
       const rawProviderToken = session?.provider_refresh_token;
       const googleRefreshToken = (rawProviderToken && rawProviderToken.startsWith('1//')) ? rawProviderToken : null;
 

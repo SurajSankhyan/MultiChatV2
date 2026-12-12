@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import Link from 'next/link';
 import { 
   Plus, 
   Trash2, 
@@ -27,6 +28,13 @@ import {
   Gift,
   Crown
 } from 'lucide-react';
+import { BrandLogo } from '@/components/ui/BrandLogo';
+import {
+  HeaderUtilityCluster,
+  ProfilePillCard,
+  UpdatesAndBugModals,
+  useUpdatesSeenState,
+} from '@/components/layout/SiteHeaderWidgets';
 import {
   EarningIcon,
   MembershipIcon,
@@ -51,6 +59,7 @@ import SettingsDrawer from './SettingsDrawer';
 import PlatformLogo from './PlatformLogo';
 import AnimatedDropdown from './ui/animated-dropdown';
 import { Tooltip, TooltipTrigger, TooltipContent } from './ui/interfaces-tooltip';
+import { PortalToast } from '@/components/ui/PortalToast';
 import { TwitchChatClient } from '../utils/twitchChat';
 import { KickChatClient } from '../utils/kickChat';
 import { YoutubeChatClient, calculateYoutubeTop3Ranks } from '../utils/youtubeChat';
@@ -371,6 +380,12 @@ export default function ChatDashboard({
   setMessages,
   modeDemo = false
 }) {
+  const [toast, setToast] = useState({ open: false, title: '', message: '', variant: 'info' });
+  const showToast = React.useCallback((title, message, variant = 'info') => {
+    setToast({ open: true, title, message, variant });
+    setTimeout(() => setToast((prev) => ({ ...prev, open: false })), 4000);
+  }, []);
+
   const settingsRef = useRef(settings);
   const userRef = useRef(user);
 
@@ -406,18 +421,9 @@ export default function ChatDashboard({
   const [selectedThreadMsg, setSelectedThreadMsg] = useState(null);
   const [showParticipants, setShowParticipants] = useState(false);
   const [isParticipantsClosing, setIsParticipantsClosing] = useState(false);
-  const [isProfileOpen, setIsProfileOpen] = useState(false);
-  const profileMenuRef = useRef(null);
-
-  useEffect(() => {
-    const handleClickOutside = (event) => {
-      if (profileMenuRef.current && !profileMenuRef.current.contains(event.target)) {
-        setIsProfileOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+  const [updatesOpen, setUpdatesOpen] = useState(false);
+  const [bugOpen, setBugOpen] = useState(false);
+  const { hasUnread, markSeen } = useUpdatesSeenState();
 
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [blockedUsers, setBlockedUsers] = useState(() => {
@@ -675,14 +681,98 @@ export default function ChatDashboard({
     };
   }, []);
 
+  const dashboardMountedAtRef = useRef(Date.now());
+  const autoHighlightedIdsRef = useRef(new Set());
+  const handleHighlightMessageRef = useRef(null);
+
+  const buildHighlightOverlayConfig = useCallback((cfg) => ({
+    overlayType: cfg?.highlightOverlayType || 'classic',
+    showPlatformLogo: !!cfg?.highlightShowPlatformLogo,
+    showOnlyFirstName: !!cfg?.highlightFirstNameOnly,
+    authorBgColor: cfg?.highlightAuthorBgColor || '#ffa500',
+    authorTextColor: cfg?.highlightAuthorTextColor || '#222222',
+    commentBgColor: cfg?.highlightCommentBgColor || '#222222',
+    commentTextColor: cfg?.highlightCommentTextColor || '#ffffff',
+    authorAvatarBorderColor: cfg?.highlightAuthorBgColor || cfg?.highlightAuthorAvatarBorderColor || '#ffa500',
+    autoHideSeconds: cfg?.overlayFadeTime !== undefined ? cfg.overlayFadeTime : 10,
+    fontFamily: cfg?.fontFamily || 'inherit',
+    ytSuperchatUseTierColors: cfg?.ytSuperchatUseTierColors !== undefined ? !!cfg.ytSuperchatUseTierColors : true,
+    ytSuperchatAutoTrigger: cfg?.ytSuperchatAutoTrigger !== undefined ? !!cfg.ytSuperchatAutoTrigger : true,
+    ytSuperchatMaxVisible: cfg?.ytSuperchatMaxVisible || 3,
+    ytSuperchatWidth: cfg?.ytSuperchatWidth || 440,
+    ytSuperchatRadius: cfg?.ytSuperchatRadius !== undefined ? cfg.ytSuperchatRadius : 12,
+    ytSuperchatHeaderBg: cfg?.ytSuperchatHeaderBg || '#1565C0',
+    ytSuperchatHeaderColor: cfg?.ytSuperchatHeaderColor || '#ffffff',
+    ytSuperchatBodyBg: cfg?.ytSuperchatBodyBg || '#1E88E5',
+    ytSuperchatBodyColor: cfg?.ytSuperchatBodyColor || '#ffffff',
+  }), []);
+
+  useEffect(() => {
+    const overlayConfig = buildHighlightOverlayConfig(settings);
+    const timer = setTimeout(() => {
+      try {
+        if (broadcastChannelRef.current) {
+          broadcastChannelRef.current.postMessage({ command: 'config', overlayConfig });
+        }
+      } catch (e) {}
+      try {
+        fetch('/api/overlay/highlight', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ command: 'config', overlayConfig })
+        }).catch(() => {});
+      } catch (e) {}
+      if (supabaseChannelRef.current) {
+        try {
+          supabaseChannelRef.current.send({
+            type: 'broadcast',
+            event: 'highlight',
+            payload: { command: 'config', overlayConfig }
+          }).catch(() => {});
+        } catch (e) {}
+      }
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [
+    buildHighlightOverlayConfig,
+    settings?.highlightOverlayType,
+    settings?.highlightShowPlatformLogo,
+    settings?.highlightFirstNameOnly,
+    settings?.highlightAuthorBgColor,
+    settings?.highlightAuthorTextColor,
+    settings?.highlightCommentBgColor,
+    settings?.highlightCommentTextColor,
+    settings?.highlightAuthorAvatarBorderColor,
+    settings?.overlayFadeTime,
+    settings?.fontFamily,
+    settings?.ytSuperchatUseTierColors,
+    settings?.ytSuperchatAutoTrigger,
+    settings?.ytSuperchatMaxVisible,
+    settings?.ytSuperchatWidth,
+    settings?.ytSuperchatRadius,
+    settings?.ytSuperchatHeaderBg,
+    settings?.ytSuperchatHeaderColor,
+    settings?.ytSuperchatBodyBg,
+    settings?.ytSuperchatBodyColor
+  ]);
+
   const handleHideHighlight = useCallback(() => {
+    const eventId = `hl_hide_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     setActiveHighlightId(null);
     setHeldSuper(null);
     try {
       if (broadcastChannelRef.current) {
-        broadcastChannelRef.current.postMessage({ command: 'hide' });
+        broadcastChannelRef.current.postMessage({ command: 'hide', eventId });
       }
-      localStorage.setItem('multichat_active_highlight_event', JSON.stringify({ command: 'hide', timestamp: Date.now() }));
+      localStorage.setItem('multichat_active_highlight_event', JSON.stringify({ command: 'hide', eventId, timestamp: Date.now() }));
+    } catch (e) {}
+
+    try {
+      fetch('/api/overlay/highlight', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command: 'hide', eventId })
+      }).catch(() => {});
     } catch (e) {}
 
     if (supabaseChannelRef.current) {
@@ -690,7 +780,7 @@ export default function ChatDashboard({
         supabaseChannelRef.current.send({
           type: 'broadcast',
           event: 'highlight',
-          payload: { command: 'hide' }
+          payload: { command: 'hide', eventId }
         }).catch(() => {});
       } catch (e) {}
     }
@@ -699,8 +789,13 @@ export default function ChatDashboard({
   const handleHighlightMessage = useCallback((msg, options = {}) => {
     if (!msg) return;
 
-    // If this message is already active on overlay, clicking again hides it
-    if (activeHighlightId === msg.id && !options.force && !options.overrideAmount) {
+    // If this message is already active on classic overlay, clicking again hides it
+    if (
+      activeHighlightId === msg.id &&
+      !options.force &&
+      !options.overrideAmount &&
+      settings.highlightOverlayType !== 'youtube-superchat'
+    ) {
       handleHideHighlight();
       return;
     }
@@ -740,6 +835,9 @@ export default function ChatDashboard({
     let finalText = msg.text || '';
     let finalParts = msg.parts || [];
 
+    const isMembershipEvent = msg.eventType === 'subscription' || msg.eventType === 'membership';
+    const isGiftedMembershipText = isMembershipEvent || /gifted\s+\d+\s+membership/i.test(String(msg.eventDetails?.amount || ''));
+
     // Check if we have a heldSuper to attach to this chatter
     if (heldSuper) {
       finalAmountValue = heldSuper.amountValue;
@@ -758,10 +856,15 @@ export default function ChatDashboard({
       } else {
         finalDonationAmount = String(overrideAmount);
       }
-    } else if (msg.eventDetails?.amount) {
+    } else if (msg.eventDetails?.amount && !isGiftedMembershipText) {
       finalDonationAmount = msg.eventDetails.amount;
       const parsed = parseAmountString(msg.eventDetails.amount);
-      if (parsed) finalAmountValue = Math.floor(parsed);
+      if (parsed !== null && !isNaN(parsed)) finalAmountValue = parsed;
+    }
+
+    if (overrideMessage !== undefined) {
+      finalText = overrideMessage;
+      finalParts = [{ type: 'text', content: finalText }];
     }
 
     const cleanUser = (msg.username || '').toLowerCase().replace(/^@+/, '').trim();
@@ -771,10 +874,58 @@ export default function ChatDashboard({
       (cleanDisplay ? GLOBAL_AVATAR_CACHE.get(cleanDisplay) : null) || null;
     const resolvedAvatar = getHighResAvatarUrl(rawAvatar);
 
-    const isDonationOrSuper = msg.eventType === 'donation' || !!finalDonationAmount;
-    const isMembershipEvent = msg.eventType === 'subscription' || msg.eventType === 'membership';
+    const isDonationOrSuper = !isMembershipEvent && (msg.eventType === 'donation' || !!finalDonationAmount);
+    const isManualAmountOverride = Boolean(heldSuper || overrideAmount !== undefined);
+    const isJewelsGiftEvent = Boolean(
+      msg.isGift || msg.eventType === 'gift' || msg.eventDetails?.subType === 'gift_purchase' || msg.eventDetails?.subType === 'gift_redemption' || msg.giftDetails
+    );
 
+    // Match the exact color combo shown in ChatFeed (Super Chats, Memberships, and Pink for Jewels Gifts)
+    let resolvedBgColor = null;
+    let resolvedTextColor = null;
+    let resolvedAuthorBgColor = null;
+    let resolvedAuthorTextColor = null;
+
+    if (isJewelsGiftEvent && !isMembershipEvent && !isDonationOrSuper) {
+      resolvedAuthorBgColor = '#F8BBD0';
+      resolvedAuthorTextColor = '#111111';
+      resolvedBgColor = '#121216';
+      resolvedTextColor = '#ffffff';
+    } else if (isMembershipEvent) {
+      resolvedAuthorBgColor = msg.eventDetails?.headerBg || '#0f9d58';
+      resolvedAuthorTextColor = msg.eventDetails?.authorTextColor || '#ffffff';
+      resolvedBgColor = msg.eventDetails?.bodyBg || '#0b8043';
+      resolvedTextColor = msg.eventDetails?.contentTextColor || '#ffffff';
+    } else if (isDonationOrSuper && !isManualAmountOverride) {
+      resolvedAuthorBgColor = msg.eventDetails?.headerBg || '#e62117';
+      resolvedAuthorTextColor = msg.eventDetails?.authorTextColor || '#ffffff';
+      resolvedBgColor = msg.eventDetails?.bodyBg || '#f44336';
+      resolvedTextColor = msg.eventDetails?.contentTextColor || '#ffffff';
+    }
+
+    let resolvedYoutubeRank = (typeof msg.youtubeRank === 'number' && msg.youtubeRank >= 1 && msg.youtubeRank <= 3)
+      ? msg.youtubeRank
+      : null;
+    if (!resolvedYoutubeRank && Array.isArray(msg.badges)) {
+      if (msg.badges.includes('rank_1')) resolvedYoutubeRank = 1;
+      else if (msg.badges.includes('rank_2')) resolvedYoutubeRank = 2;
+      else if (msg.badges.includes('rank_3')) resolvedYoutubeRank = 3;
+    }
+    if (!resolvedYoutubeRank && youtubeTop3RanksRef.current) {
+      const rankKeys = [msg.authorExternalChannelId, msg.userId, msg.channelId, cleanUser, cleanDisplay].filter(Boolean);
+      for (const rk of rankKeys) {
+        const foundRank = youtubeTop3RanksRef.current.get(rk);
+        if (foundRank && foundRank >= 1 && foundRank <= 3) {
+          resolvedYoutubeRank = foundRank;
+          break;
+        }
+      }
+    }
+
+    const eventId = `hl_show_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const overlayConfig = buildHighlightOverlayConfig(settings);
     const payload = {
+      eventId,
       chatId: msg.id,
       displayName: overrideAuthor || msg.displayName || msg.username || 'Viewer',
       username: msg.username || 'viewer',
@@ -789,11 +940,13 @@ export default function ChatDashboard({
       isMembership: isMembershipEvent,
       membershipTier: msg.eventDetails?.tier || null,
       membershipDuration: msg.eventDetails?.milestoneText || msg.eventDetails?.tier || null,
-      isGift: msg.isGift || msg.eventType === 'gift' || msg.eventDetails?.subType === 'gift_purchase' || msg.eventDetails?.subType === 'gift_redemption' || !!msg.giftDetails,
+      isGift: isJewelsGiftEvent,
       giftDetails: msg.giftDetails || null,
-      backgroundColor: isDonationOrSuper ? (msg.eventDetails?.bodyBg || null) : null,
-      textColor: isDonationOrSuper ? (msg.eventDetails?.contentTextColor || null) : null,
-      authorBgColor: isDonationOrSuper ? (msg.eventDetails?.headerBg || null) : null,
+      stickerUrl: msg.eventDetails?.stickerUrl || null,
+      backgroundColor: resolvedBgColor,
+      textColor: resolvedTextColor,
+      authorBgColor: resolvedAuthorBgColor,
+      authorTextColor: resolvedAuthorTextColor,
       badges: Array.isArray(msg.badges) ? msg.badges : [],
       badgeImages: msg.badgeImages || {},
       badgeVersions: msg.badgeVersions || {},
@@ -802,22 +955,40 @@ export default function ChatDashboard({
       isModerator: !!msg.isModerator,
       isMember: !!msg.isMember || (Array.isArray(msg.badges) && (msg.badges.includes('member') || msg.badges.includes('subscriber'))),
       isVerified: !!msg.isVerified || (Array.isArray(msg.badges) && msg.badges.includes('verified')),
-      youtubeRank: msg.youtubeRank || null,
+      youtubeRank: resolvedYoutubeRank,
       giftedSubsCount: msg.giftedSubsCount || null,
       monthsSubscribed: msg.monthsSubscribed || null,
       channel: msg.channel || null,
       showPlatformLogo: !!settings.highlightShowPlatformLogo,
+      overlayType: settings.highlightOverlayType || 'classic',
+      ytSuperchatUseTierColors: settings.ytSuperchatUseTierColors !== undefined ? !!settings.ytSuperchatUseTierColors : true,
+      ytSuperchatAutoTrigger: settings.ytSuperchatAutoTrigger !== undefined ? !!settings.ytSuperchatAutoTrigger : true,
+      ytSuperchatMaxVisible: settings.ytSuperchatMaxVisible || 3,
+      ytSuperchatWidth: settings.ytSuperchatWidth || 440,
+      ytSuperchatRadius: settings.ytSuperchatRadius !== undefined ? settings.ytSuperchatRadius : 12,
+      ytSuperchatHeaderBg: settings.ytSuperchatHeaderBg || '#1565C0',
+      ytSuperchatHeaderColor: settings.ytSuperchatHeaderColor || '#ffffff',
+      ytSuperchatBodyBg: settings.ytSuperchatBodyBg || '#1E88E5',
+      ytSuperchatBodyColor: settings.ytSuperchatBodyColor || '#ffffff',
       autoHideSeconds: isMembershipEvent ? (7 * 60) : (settings.overlayFadeTime || 8)
     };
 
     setActiveHighlightId(msg.id);
 
-    // Send to local BroadcastChannel and localStorage
+    // Send to local BroadcastChannel, localStorage, server API (for OBS), and Supabase Realtime
     try {
       if (broadcastChannelRef.current) {
-        broadcastChannelRef.current.postMessage({ command: 'show', data: payload });
+        broadcastChannelRef.current.postMessage({ command: 'show', eventId, data: payload, overlayConfig });
       }
-      localStorage.setItem('multichat_active_highlight_event', JSON.stringify({ command: 'show', data: payload, timestamp: Date.now() }));
+      localStorage.setItem('multichat_active_highlight_event', JSON.stringify({ command: 'show', eventId, data: payload, overlayConfig, timestamp: Date.now() }));
+    } catch (e) {}
+
+    try {
+      fetch('/api/overlay/highlight', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command: 'show', eventId, data: payload, overlayConfig })
+      }).catch(() => {});
     } catch (e) {}
 
     if (supabaseChannelRef.current) {
@@ -825,13 +996,21 @@ export default function ChatDashboard({
         supabaseChannelRef.current.send({
           type: 'broadcast',
           event: 'highlight',
-          payload: { command: 'show', data: payload }
+          payload: { command: 'show', eventId, data: payload, overlayConfig }
         }).catch(() => {});
       } catch (e) {}
     }
-  }, [activeHighlightId, heldSuper, settings.overlayFadeTime, settings.highlightShowPlatformLogo, handleHideHighlight]);
+  }, [
+    activeHighlightId,
+    heldSuper,
+    settings,
+    buildHighlightOverlayConfig,
+    handleHideHighlight
+  ]);
 
   // Global ESC key to hide overlay
+  handleHighlightMessageRef.current = handleHighlightMessage;
+
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
@@ -1319,6 +1498,65 @@ export default function ChatDashboard({
                   cfg.ttsAntiSpam !== false,
                   cfg.ttsMaxChars || 150
                 );
+              }
+            }
+          }
+
+          // Auto-trigger live Super Chats, Gifts, Memberships & external tips in YouTube Superchat mode
+          if (
+            cfg.highlightOverlayType === 'youtube-superchat' &&
+            cfg.ytSuperchatAutoTrigger !== false &&
+            handleHighlightMessageRef.current
+          ) {
+            const msgId = msg.id || `${msg.platform || 'yt'}-${msg.username || ''}-${msg.rawTimestamp || Date.now()}`;
+            const isRecentLive =
+              !msg.rawTimestamp ||
+              (msg.rawTimestamp >= dashboardMountedAtRef.current - 5000 &&
+                Date.now() - msg.rawTimestamp < 30000);
+
+            if (isRecentLive && !autoHighlightedIdsRef.current.has(msgId)) {
+              const isNativeDonation =
+                msg.eventType === 'donation' || msg.isSuperChat || Boolean(msg.eventDetails?.amount);
+              const isNativeMember =
+                msg.eventType === 'subscription' || msg.eventType === 'membership';
+              const isNativeGift =
+                msg.eventType === 'gift' ||
+                msg.isGift ||
+                Boolean(msg.giftDetails) ||
+                msg.eventDetails?.subType === 'gift_purchase' ||
+                msg.eventDetails?.subType === 'gift_redemption';
+
+              const rawText = typeof msg.text === 'string' ? msg.text : String(msg.text || '');
+              const botLower = (msg.username || '').toLowerCase();
+              const isExternalTipBot =
+                isBotMessage(msg) &&
+                (botLower.includes('streamelements') ||
+                  botLower.includes('streamlabs') ||
+                  botLower.includes('nightbot') ||
+                  botLower.includes('fossabot')) &&
+                (/\b(tip|tipped|donated|upi|superchat|gifted)\b/i.test(rawText) ||
+                  (parseAmountString(rawText) || 0) > 0);
+
+              if (isNativeDonation || isNativeMember || isNativeGift) {
+                autoHighlightedIdsRef.current.add(msgId);
+                if (autoHighlightedIdsRef.current.size > 500) autoHighlightedIdsRef.current.clear();
+                handleHighlightMessageRef.current(msg, { force: true, autoTriggered: true });
+              } else if (isExternalTipBot) {
+                const amtParsed = parseAmountString(rawText);
+                const sym = detectCurrencySymbol(rawText);
+                const donorMatch = rawText.match(/^([A-Za-z0-9_.\- ]{2,28}?)\s+(?:tipped|just\s+tipped|donated|sent|gave)\b/i);
+                const msgMatch = rawText.match(/(?:Msg|Message)\s*:?\s*(.*)$/i) || rawText.match(/!+\s*Msg\s*:?\s*(.*)$/i);
+                if (amtParsed && amtParsed > 0) {
+                  autoHighlightedIdsRef.current.add(msgId);
+                  if (autoHighlightedIdsRef.current.size > 500) autoHighlightedIdsRef.current.clear();
+                  handleHighlightMessageRef.current(msg, {
+                    force: true,
+                    autoTriggered: true,
+                    overrideAmount: `${sym}${Math.floor(amtParsed)}`,
+                    overrideAuthor: donorMatch?.[1]?.trim() || msg.displayName || msg.username,
+                    overrideMessage: msgMatch?.[1]?.trim() || rawText
+                  });
+                }
               }
             }
           }
@@ -2020,7 +2258,7 @@ export default function ChatDashboard({
                   return next;
                 });
                 if (kickClientRef.current && kickClientRef.current.isConnected) {
-                  setPlatformStatuses(prev => ({ ...prev, [`kick_${cleanName}`]: 'connected', kick: 'connected' }));
+                  setPlatformStatuses(prev => ({ ...prev, [`kick_${cleanName}`]: 'offline', kick: 'connected' }));
                 }
               }
             })
@@ -2096,20 +2334,16 @@ export default function ChatDashboard({
       if (simulatedChannels.length > 0 || modeDemo) {
         const channelsToSimulate = modeDemo 
           ? [
-              { id: 'demo-youtube', name: 'DemoStreamerYT', platform: 'youtube', enabled: true },
-              { id: 'demo-twitch', name: 'DemoStreamerTwitch', platform: 'twitch', enabled: true },
-              { id: 'demo-kick', name: 'DemoStreamerKick', platform: 'kick', enabled: true }
+              { id: 'demo-youtube', name: 'DemoStreamerYT', platform: 'youtube', enabled: true }
             ]
           : simulatedChannels;
         simulatorRef.current.start(channelsToSimulate);
         
-        // Force platform statuses to connected in demo mode
+        // Force YouTube status to connected in demo mode
         if (modeDemo) {
           setPlatformStatuses(prev => ({
             ...prev,
-            twitch: 'connected',
-            youtube: 'connected',
-            kick: 'connected'
+            youtube: 'connected'
           }));
         }
       } else {
@@ -2259,7 +2493,7 @@ export default function ChatDashboard({
             console.warn('[MultiChat] YouTube Chat Send notice:', result.error || result);
             const rawErr = typeof result.error === 'string' ? result.error : JSON.stringify(result.error || '');
             const cleanErr = rawErr.replace(/<[^>]*>?/gm, '').trim();
-            alert(cleanErr || 'Failed to send YouTube live chat message.');
+            showToast('YouTube Chat Notice', cleanErr || 'Failed to send YouTube live chat message.', 'error');
           }
         } catch (err) {
           console.warn('[MultiChat] Failed to dispatch YouTube message:', err);
@@ -2302,7 +2536,7 @@ export default function ChatDashboard({
               setMessages(prev => prev.filter(m => m.id !== tempOptId));
             }
             const errStr = typeof result?.error === 'string' ? result.error : 'Failed to send Kick chat message';
-            alert(`Kick Chat Notice: ${errStr}`);
+            showToast('Kick Chat Notice', errStr, 'error');
           } else {
             console.log('[MultiChat] Successfully posted Kick chat message:', result);
             if (result.newToken && typeof window !== 'undefined') {
@@ -2317,7 +2551,7 @@ export default function ChatDashboard({
           if (tempOptId) {
             setMessages(prev => prev.filter(m => m.id !== tempOptId));
           }
-          alert(`Kick Chat Notice: Network error when posting to Kick chat (${err.message}).`);
+          showToast('Kick Chat Notice', `Network error when posting to Kick chat (${err.message}).`, 'error');
         }
       }
     });
@@ -2327,7 +2561,7 @@ export default function ChatDashboard({
 
   const handleHeadlessConnectYouTube = async () => {
     try {
-      alert('Opening Google Account Picker window... Please select your account in the window.');
+      showToast('YouTube Auth', 'Opening Google Account Picker window... Please select your account in the window.', 'info');
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || ''}/api/youtube/headless-login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2335,9 +2569,9 @@ export default function ChatDashboard({
       });
       const data = await res.json();
       if (data.success) {
-        alert(`🎉 YouTube Account (${data.handle}) Connected Successfully!`);
+        showToast('YouTube Connected', `YouTube account ${data.handle} connected successfully.`, 'success');
       } else {
-        alert(`Connection notice: ${data.error || 'Could not complete login.'}`);
+        showToast('Connection Notice', data.error || 'Could not complete login.', 'error');
       }
     } catch (e) {
       console.warn('Headless connect exception:', e);
@@ -3453,6 +3687,8 @@ export default function ChatDashboard({
   }, [messages]);
 
   const youtubeTop3Ranks = useMemo(() => calculateYoutubeTop3Ranks(messages), [messages]);
+  const youtubeTop3RanksRef = useRef(youtubeTop3Ranks);
+  youtubeTop3RanksRef.current = youtubeTop3Ranks;
 
   // windowEnd = null  →  live mode: always show the last 200 messages (newest at bottom)
   // windowEnd = N      →  history mode: show messages[N-200 .. N], frozen while user reads
@@ -3790,9 +4026,9 @@ export default function ChatDashboard({
               {isSidebarHidden ? "Show Sidebar" : "Hide Sidebar"}
             </TooltipContent>
           </Tooltip>
-          <a href="/" id="top-bar-container-project-name">
-            ProChat
-          </a>
+          <Link href="/" className="header-brand-link" aria-label="MultiChat Home">
+            <BrandLogo />
+          </Link>
         </div>
 
         <div className="header-center">
@@ -3808,7 +4044,11 @@ export default function ChatDashboard({
                   ) : (
                     <EyeIcon size={14} color="var(--text-muted)" />
                   )}
-                  {viewerDisplayMode === 'individual' && (
+                  {viewerDisplayMode === 'hidden' ? (
+                    <span>--</span>
+                  ) : !hasAnyLive ? (
+                    <span>0</span>
+                  ) : viewerDisplayMode === 'individual' ? (
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                       {Object.keys(activeViewersByPlatform).length > 0 ? (
                         Object.entries(activeViewersByPlatform).map(([platform, count]) => (
@@ -3821,12 +4061,8 @@ export default function ChatDashboard({
                         <span>0</span>
                       )}
                     </span>
-                  )}
-                  {viewerDisplayMode === 'combined' && (
+                  ) : (
                     <span>{displayViewerCount}</span>
-                  )}
-                  {viewerDisplayMode === 'hidden' && (
-                    <span>--</span>
                   )}
                 </div>
                 <div className="metric-pill-divider" />
@@ -3840,12 +4076,16 @@ export default function ChatDashboard({
                   onClick={handleUptimeClick}
                   PlatformLogo={PlatformLogo}
                 />
-                {hasYoutubeChannel && (
+                {(hasYoutubeChannel || !hasAnyLive) && (
                   <>
                     <div className="metric-pill-divider" />
                     <div className="metric-pill-section" onClick={handleLikesClick}>
                       <LikeIcon size={14} color="var(--text-muted)" />
-                      {likesDisplayMode === 'individual' && (
+                      {likesDisplayMode === 'hidden' ? (
+                        <span>--</span>
+                      ) : !hasAnyLive ? (
+                        <span>0</span>
+                      ) : likesDisplayMode === 'individual' ? (
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                           {Object.keys(activeLikesByPlatform).length > 0 ? (
                             Object.entries(activeLikesByPlatform).map(([platform, count]) => (
@@ -3861,32 +4101,26 @@ export default function ChatDashboard({
                             </span>
                           )}
                         </span>
-                      )}
-                      {likesDisplayMode === 'combined' && (
+                      ) : (
                         <span>{formatLikesNumber(displayLikesCount)}</span>
-                      )}
-                      {likesDisplayMode === 'hidden' && (
-                        <span>--</span>
                       )}
                     </div>
                     <div className="metric-pill-divider" />
                     <div className="metric-pill-section" onClick={handleSuperchatClick}>
                       <EarningIcon size={14} color="#eab308" currency={currencySymbol} />
-                      {superchatDisplayMode === 'amount' && (
-                        <span>{formatSuperchatAmount(liveSuperchatTotal)}</span>
-                      )}
-                      {superchatDisplayMode === 'hidden' && (
+                      {!hasAnyLive || superchatDisplayMode === 'hidden' ? (
                         <span>--</span>
+                      ) : (
+                        <span>{formatSuperchatAmount(liveSuperchatTotal)}</span>
                       )}
                     </div>
                     <div className="metric-pill-divider" />
                     <div className="metric-pill-section" onClick={handleMembershipClick}>
                       <MembershipIcon size={14} color="#10b981" />
-                      {membershipDisplayMode === 'count' && (
-                        <span>{liveMembershipCount}</span>
-                      )}
-                      {membershipDisplayMode === 'hidden' && (
+                      {!hasAnyLive || membershipDisplayMode === 'hidden' ? (
                         <span>--</span>
+                      ) : (
+                        <span>{liveMembershipCount}</span>
                       )}
                     </div>
                   </>
@@ -3964,155 +4198,65 @@ export default function ChatDashboard({
           </Tooltip>
         </div>
 
-        <div className="header-right" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          {/* Bug Report Button */}
-          <Tooltip delayDuration={150}>
-            <TooltipTrigger asChild>
-              <button 
-                className="BugButton"
-                onClick={(e) => e.currentTarget.blur()}
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 43 42"
-                  className="bugsvg"
-                >
-                  <path
-                    strokeWidth="4"
-                    stroke="#cfcfcf"
-                    d="M20 7H23C26.866 7 30 10.134 30 14V28.5C30 33.1944 26.1944 37 21.5 37C16.8056 37 13 33.1944 13 28.5V14C13 10.134 16.134 7 20 7Z"
-                  />
-                  <path
-                    strokeLinecap="round"
-                    strokeWidth="4"
-                    stroke="#cfcfcf"
-                    d="M18 2V7"
-                  />
-                  <path
-                    strokeLinecap="round"
-                    strokeWidth="4"
-                    stroke="#cfcfcf"
-                    d="M25 2V7"
-                  />
-                  <path
-                    strokeLinecap="round"
-                    strokeWidth="4"
-                    stroke="#cfcfcf"
-                    d="M31 22H41"
-                  />
-                  <path
-                    strokeLinecap="round"
-                    strokeWidth="4"
-                    stroke="#cfcfcf"
-                    d="M2 22H12"
-                  />
-                  <path
-                    strokeLinecap="round"
-                    strokeWidth="4"
-                    stroke="#cfcfcf"
-                    d="M12.5785 15.2681C3.5016 15.2684 4.99951 12.0004 5 4"
-                  />
-                  <path
-                    strokeLinecap="round"
-                    strokeWidth="4"
-                    stroke="#cfcfcf"
-                    d="M12.3834 29.3877C3.20782 29.3874 4.72202 32.4736 4.72252 40.0291"
-                  />
-                  <path
-                    strokeLinecap="round"
-                    strokeWidth="4"
-                    stroke="#cfcfcf"
-                    d="M30.0003 14.8974C39.0545 15.553 37.7958 12.1852 38.3718 4.20521"
-                  />
-                  <path
-                    strokeLinecap="round"
-                    strokeWidth="4"
-                    stroke="#cfcfcf"
-                    d="M29.9944 29.7379C39.147 29.1188 37.8746 32.2993 38.4568 39.8355"
-                  />
-                </svg>
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom" align="center">
-              Bug Report
-            </TooltipContent>
-          </Tooltip>
+        <div className="header-right" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <HeaderUtilityCluster
+            onOpenUpdates={() => {
+              setUpdatesOpen(true);
+              markSeen();
+            }}
+            onOpenBug={() => setBugOpen(true)}
+            hasUnreadUpdates={hasUnread}
+            includeMoreOptions
+            showUpdatesButton={false}
+            showBugButton={false}
+            showUpdatesInMoreOptions={true}
+            showBugInMoreOptions={true}
+            showDashboardLink={false}
+          />
 
           <Tooltip delayDuration={150}>
             <TooltipTrigger asChild>
-              <div 
+              <button
+                type="button"
                 id="chatter-list-button"
+                className={showParticipants ? 'active' : ''}
                 onClick={handleToggleParticipants}
-                style={{ cursor: 'pointer' }}
+                aria-label="Chatters List"
+                aria-pressed={showParticipants}
               >
-                <ChattersIcon size={20} className={showParticipants ? 'text-cyan-400' : ''} />
-              </div>
+                <ChattersIcon size={19} />
+              </button>
             </TooltipTrigger>
             <TooltipContent side="bottom" align="center">
               Chatters List
             </TooltipContent>
           </Tooltip>
 
-          <div className="popup" ref={profileMenuRef}>
-            <button 
-              type="button"
-              className="burger" 
-              onClick={() => setIsProfileOpen(!isProfileOpen)}
-              style={{ padding: 0 }}
-              aria-label="User Profile Menu"
-            >
-              {user?.avatar && (user.avatar.startsWith('http://') || user.avatar.startsWith('https://') || user.avatar.startsWith('data:')) ? (
-                <img 
-                  src={user.avatar} 
-                  alt={user?.username || 'User Profile'} 
-                  className="top-bar-user-avatar"
-                  referrerPolicy="no-referrer"
-                  style={{
-                    width: '100%',
-                    height: '100%',
-                    borderRadius: 'var(--burger-btn-border-radius, 8px)',
-                    objectFit: 'cover'
-                  }}
-                />
-              ) : (
-                <span className="top-bar-avatar-initial">
-                  {(user?.username || 'S').charAt(0).toUpperCase()}
-                </span>
-              )}
-            </button>
-            {isProfileOpen && (
-              <nav className="popup-window" style={{ visibility: 'visible', opacity: 1, transform: 'scale(1)' }}>
-                <legend>{user?.username || 'Profile'}</legend>
-                <ul>
-                  <li>
-                    <button 
-                      type="button"
-                      onClick={() => {
-                        handleOpenSettings('appearance');
-                        setIsProfileOpen(false);
-                      }}
-                    >
-                      <SettingsIcon size={14} style={{ color: 'var(--accent-color, #00bf63)' }} />
-                      <span>Settings</span>
-                    </button>
-                  </li>
-                  <li>
-                    <button 
-                      type="button"
-                      onClick={() => {
-                        logout();
-                        setIsProfileOpen(false);
-                      }}
-                    >
-                      <LogOut size={14} style={{ color: 'red' }} />
-                      <span>Sign Out</span>
-                    </button>
-                  </li>
-                </ul>
-              </nav>
-            )}
-          </div>
+          <ProfilePillCard
+            displayName={user?.username || 'Streamer'}
+            email={user?.email || 'Live Workspace'}
+            avatarUrl={
+              user?.avatar &&
+              (user.avatar.startsWith('http://') ||
+                user.avatar.startsWith('https://') ||
+                user.avatar.startsWith('data:'))
+                ? user.avatar
+                : undefined
+            }
+            roleLabel="Live Workspace"
+            onLogout={logout}
+            showDashboardLink={false}
+            extraMenuContent={
+              <button
+                type="button"
+                onClick={() => handleOpenSettings('appearance')}
+                className="flex items-center gap-2.5 w-full px-3 py-2 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/5 transition-all text-left cursor-pointer"
+              >
+                <SettingsIcon size={14} className="opacity-75 shrink-0" />
+                <span>Dashboard Settings</span>
+              </button>
+            }
+          />
         </div>
       </header>
 
@@ -4128,11 +4272,11 @@ export default function ChatDashboard({
                   className={`sidebar-nav-item ${activeTab === 'all' ? 'active' : ''}`}
                   onClick={() => handleSelectTab('all')}
                   style={{
-                    color: activeTab === 'all' ? '#0c0c0e' : undefined
+                    color: activeTab === 'all' ? '#000000' : undefined
                   }}
                 >
-                  <ChatIcon size={20} color={activeTab === 'all' ? '#0c0c0e' : undefined} />
-                  <span className="sidebar-nav-label" style={{ color: activeTab === 'all' ? '#0c0c0e' : undefined }}>All Chat</span>
+                  <ChatIcon size={20} color={activeTab === 'all' ? '#000000' : undefined} />
+                  <span className="sidebar-nav-label" style={{ color: activeTab === 'all' ? '#000000' : undefined }}>All Chat</span>
                 </button>
               </TooltipTrigger>
               <TooltipContent side="right">All Chat</TooltipContent>
@@ -4145,12 +4289,12 @@ export default function ChatDashboard({
                   className={`sidebar-nav-item ${activeTab === 'events' ? 'active' : ''}`}
                   onClick={() => handleSelectTab('events')}
                   style={{
-                    color: activeTab === 'events' ? '#0c0c0e' : undefined
+                    color: activeTab === 'events' ? '#000000' : undefined
                   }}
                 >
-                  <NotesIcon size={20} color={activeTab === 'events' ? '#0c0c0e' : undefined} />
+                  <NotesIcon size={20} color={activeTab === 'events' ? '#000000' : undefined} />
                   {hasUnreadEvents && <span className="sidebar-item-badge-dot" />}
-                  <span className="sidebar-nav-label" style={{ color: activeTab === 'events' ? '#0c0c0e' : undefined }}>Events</span>
+                  <span className="sidebar-nav-label" style={{ color: activeTab === 'events' ? '#000000' : undefined }}>Events</span>
                 </button>
               </TooltipTrigger>
               <TooltipContent side="right">Events</TooltipContent>
@@ -4165,11 +4309,11 @@ export default function ChatDashboard({
                   className={`sidebar-nav-item ${activeTab === 'mentions' ? 'active' : ''}`}
                   onClick={() => handleSelectTab('mentions')}
                   style={{
-                    color: activeTab === 'mentions' ? '#0c0c0e' : undefined
+                    color: activeTab === 'mentions' ? '#000000' : undefined
                   }}
                 >
-                  <AtSignIcon size={20} color={activeTab === 'mentions' ? '#0c0c0e' : undefined} />
-                  <span className="sidebar-nav-label" style={{ color: activeTab === 'mentions' ? '#0c0c0e' : undefined }}>Mentions</span>
+                  <AtSignIcon size={20} color={activeTab === 'mentions' ? '#000000' : undefined} />
+                  <span className="sidebar-nav-label" style={{ color: activeTab === 'mentions' ? '#000000' : undefined }}>Mentions</span>
                 </button>
               </TooltipTrigger>
               <TooltipContent side="right">Mentions</TooltipContent>
@@ -4213,7 +4357,7 @@ export default function ChatDashboard({
                           onDragOver={(e) => handleDragOver(e, ch.id)}
                           onDragEnd={handleDragEnd}
                           style={{
-                            color: isActive ? '#0c0c0e' : (isOnline ? '#ffffff' : '#71717a'),
+                            color: isActive ? '#000000' : (isOnline ? '#ffffff' : '#71717a'),
                             position: 'relative'
                           }}
                         >
@@ -4225,12 +4369,12 @@ export default function ChatDashboard({
                             isShorts={ch.platform === 'youtube' && (youtubeShortsChannels.has(cleanName) || youtubeShortsChannels.has(rawClean) || youtubeShortsChannels.has(ch.name))} 
                             size={20} 
                           />
-                          <span className="sidebar-nav-label" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', minWidth: 0, color: isActive ? '#0c0c0e' : undefined }}>
-                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: isActive ? '#0c0c0e' : undefined, fontWeight: isActive ? 700 : undefined }}>
+                          <span className="sidebar-nav-label" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', minWidth: 0, color: isActive ? '#000000' : undefined }}>
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: isActive ? '#000000' : undefined, fontWeight: isActive ? 700 : undefined }}>
                               {getChannelDisplayName(ch)}
                             </span>
                             {isOnline && (
-                              <span style={{ fontSize: '10px', color: '#ef4444', fontWeight: 700, flexShrink: 0, marginLeft: '6px' }}>
+                              <span className="sidebar-live-count-pill">
                                 {viewers}
                               </span>
                             )}
@@ -4314,12 +4458,12 @@ export default function ChatDashboard({
         <section id="all-messages-container" className="full-width" style={{ position: 'relative' }}>
           {recentMessages.length === 0 && <SpidermanPet />}
           {/* Breadcrumb path */}
-          <div className="breadcrumb-container" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div className="breadcrumb-container">
+            <div className="breadcrumb-left">
               <span className="breadcrumb-item">
                 {['all', 'events', 'mentions'].includes(activeTab) ? 'All' : (selectedCh?.platform.toUpperCase() || 'PLATFORM')}
               </span>
-              <ChevronRight size={12} style={{ color: '#71717a' }} />
+              <ChevronRight size={12} style={{ color: '#52525b' }} />
               {channelUrl ? (
                 <a 
                   href={channelUrl} 
@@ -4336,9 +4480,13 @@ export default function ChatDashboard({
                   {channelDisplayName}
                 </span>
               )}
+              {hasAnyLive && (
+                <span className="breadcrumb-status-pill is-live">
+                  <span className="breadcrumb-status-dot" />
+                  Live
+                </span>
+              )}
             </div>
-
-
           </div>
 
           {heldSuper && (
@@ -4435,7 +4583,7 @@ export default function ChatDashboard({
                     { 
                       name: `All Platforms (${totalCount})`, 
                       value: 'all',
-                      icon: <Globe size={14} style={{ color: 'var(--accent-color, #00ffff)' }} />
+                      icon: <Globe size={14} style={{ color: '#ffffff' }} />
                     },
                     { 
                       name: `YouTube (${youtubeCount})`, 
@@ -4458,7 +4606,18 @@ export default function ChatDashboard({
               </div>
             </div>
             <div className="participants-list">
-              {filteredChatters.map(chatter => (
+              {filteredChatters.length === 0 ? (
+                <div className="participants-empty-state">
+                  <div className="participants-empty-icon">
+                    <ChattersIcon size={22} />
+                  </div>
+                  <p className="participants-empty-title">No chatters yet</p>
+                  <p className="participants-empty-desc">
+                    Active viewers from YouTube, Kick, and Twitch will appear here once chat activity starts.
+                  </p>
+                </div>
+              ) : (
+                filteredChatters.map(chatter => (
                 <div 
                   key={chatter.username} 
                   className="participant-item"
@@ -4542,7 +4701,8 @@ export default function ChatDashboard({
                     </TooltipContent>
                   </Tooltip>
                 </div>
-              ))}
+                ))
+              )}
             </div>
           </aside>
         )}
@@ -4597,8 +4757,24 @@ export default function ChatDashboard({
           youtubeShortsChannels={youtubeShortsChannels}
           initialTab={settingsActiveTab}
           user={user}
+          onLogout={logout}
         />
       )}
+
+      <PortalToast
+        isVisible={toast.open}
+        title={toast.title}
+        message={toast.message}
+        variant={toast.variant}
+      />
+
+      <UpdatesAndBugModals
+        updatesOpen={updatesOpen}
+        setUpdatesOpen={setUpdatesOpen}
+        bugOpen={bugOpen}
+        setBugOpen={setBugOpen}
+        onMarkUpdatesSeen={markSeen}
+      />
     </div>
   );
 }

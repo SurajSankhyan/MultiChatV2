@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { X, Tv, Sparkles, IndianRupee, DollarSign, Euro, PoundSterling } from 'lucide-react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
+import { X, Tv, IndianRupee, DollarSign, Euro, PoundSterling } from 'lucide-react';
 import PlatformLogo from './PlatformLogo';
 import { colorForManualAmount, getDurationForAmount } from './HighlightOverlay';
 
@@ -7,6 +8,8 @@ const PRESET_AMOUNTS = [20, 40, 100, 500, 1000, 2000];
 
 export default function CustomTipModal({ 
   msg, 
+  resolvedAvatarUrl,
+  fallbackAvatarUrl,
   onClose, 
   onConfirm 
 }) {
@@ -15,8 +18,45 @@ export default function CustomTipModal({
   const [customText, setCustomText] = useState(msg?.text || '');
   const [durationMode, setDurationMode] = useState('tier'); // 'tier' | 'custom'
   const [customSeconds, setCustomSeconds] = useState(15);
+  const [isClosing, setIsClosing] = useState(false);
+  const [avatarSrc, setAvatarSrc] = useState(() => resolvedAvatarUrl || msg?.avatarUrl || msg?.avatar || '');
+  const [avatarFailed, setAvatarFailed] = useState(false);
+  const closeTimerRef = useRef(null);
 
-  if (!msg) return null;
+  useEffect(() => {
+    setIsClosing(false);
+    setAvatarFailed(false);
+    setAvatarSrc(resolvedAvatarUrl || msg?.avatarUrl || msg?.avatar || '');
+  }, [msg?.id, resolvedAvatarUrl, msg?.avatarUrl, msg?.avatar]);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    };
+  }, []);
+
+  const requestClose = useCallback(() => {
+    if (isClosing) return;
+    setIsClosing(true);
+    closeTimerRef.current = setTimeout(() => {
+      onClose();
+    }, 180);
+  }, [isClosing, onClose]);
+
+  useEffect(() => {
+    if (!msg) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        requestClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [msg, requestClose]);
+
+  if (!msg || typeof document === 'undefined') return null;
 
   const numericAmount = parseFloat(amount) || 0;
   const tierColor = colorForManualAmount(numericAmount);
@@ -28,7 +68,7 @@ export default function CustomTipModal({
 
   const handleSend = (e) => {
     e.preventDefault();
-    if (!amount || isNaN(numericAmount) || numericAmount <= 0) return;
+    if (!amount || isNaN(numericAmount) || numericAmount <= 0 || isClosing) return;
 
     onConfirm({
       overrideAmount: `${currency}${Math.floor(numericAmount)}`,
@@ -37,20 +77,23 @@ export default function CustomTipModal({
     });
   };
 
-  return (
+  return createPortal(
     <div 
       className="custom-tip-modal-overlay"
-      onClick={onClose}
+      onClick={requestClose}
       style={{
         position: 'fixed',
         inset: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.75)',
-        backdropFilter: 'blur(8px)',
+        backgroundColor: 'rgba(0, 0, 0, 0.85)',
+        backdropFilter: 'blur(10px)',
         zIndex: 99999,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '16px'
+        padding: '16px',
+        animation: isClosing
+          ? 'overlayFadeOut 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards'
+          : 'overlayFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards'
       }}
     >
       <div 
@@ -59,12 +102,14 @@ export default function CustomTipModal({
         style={{
           width: '100%',
           maxWidth: '480px',
-          backgroundColor: '#12131a',
+          backgroundColor: '#0d0d0d',
           border: '1px solid rgba(255, 255, 255, 0.12)',
-          borderRadius: '16px',
-          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.8), 0 0 30px rgba(2, 132, 199, 0.15)',
+          borderRadius: '20px',
+          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.08)',
           overflow: 'hidden',
-          animation: 'modalScaleIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards'
+          animation: isClosing
+            ? 'modalScaleOut 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards'
+            : 'modalScaleIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards'
         }}
       >
         {/* Header */}
@@ -74,26 +119,24 @@ export default function CustomTipModal({
             alignItems: 'center',
             justifyContent: 'space-between',
             padding: '16px 20px',
-            borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-            background: 'linear-gradient(90deg, rgba(2, 132, 199, 0.12), rgba(0, 0, 0, 0))'
+            borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
+            background: '#0d0d0d'
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div style={{ padding: '8px', borderRadius: '8px', background: 'rgba(2, 132, 199, 0.2)', color: '#38bdf8' }}>
-              <Sparkles size={18} />
-            </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <img src="/icons/cash-2.svg" alt="Custom Tip" style={{ width: '28px', height: '28px', objectFit: 'contain', display: 'block', flexShrink: 0 }} />
             <div>
               <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#ffffff' }}>
                 Feature with Custom Tip
               </h3>
-              <p style={{ margin: 0, fontSize: '12px', color: '#94a3b8' }}>
+              <p style={{ margin: 0, fontSize: '12px', color: '#a1a1aa' }}>
                 Display as a Super Chat overlay on live stream
               </p>
             </div>
           </div>
           <button 
             type="button" 
-            onClick={onClose}
+            onClick={requestClose}
             style={{
               background: 'none',
               border: 'none',
@@ -121,11 +164,19 @@ export default function CustomTipModal({
               border: '1px solid rgba(255, 255, 255, 0.06)'
             }}
           >
-            {msg.avatarUrl ? (
+            {avatarSrc && !avatarFailed ? (
               <img 
-                src={msg.avatarUrl} 
-                alt={msg.displayName} 
-                style={{ width: '36px', height: '36px', borderRadius: '50%', objectFit: 'cover' }} 
+                src={avatarSrc} 
+                alt={msg.displayName}
+                referrerPolicy="no-referrer"
+                onError={() => {
+                  if (fallbackAvatarUrl && avatarSrc !== fallbackAvatarUrl) {
+                    setAvatarSrc(fallbackAvatarUrl);
+                  } else {
+                    setAvatarFailed(true);
+                  }
+                }}
+                style={{ width: '36px', height: '36px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} 
               />
             ) : (
               <div 
@@ -133,7 +184,8 @@ export default function CustomTipModal({
                   width: '36px',
                   height: '36px',
                   borderRadius: '50%',
-                  backgroundColor: '#3b82f6',
+                  backgroundColor: '#27272a',
+                  border: '1px solid rgba(255, 255, 255, 0.16)',
                   color: '#fff',
                   display: 'flex',
                   alignItems: 'center',
@@ -187,9 +239,9 @@ export default function CustomTipModal({
                       fontSize: '12.5px',
                       fontWeight: 700,
                       cursor: 'pointer',
-                      border: isSelected ? '1px solid #38bdf8' : '1px solid rgba(255, 255, 255, 0.08)',
-                      backgroundColor: isSelected ? 'rgba(56, 189, 248, 0.2)' : 'rgba(255, 255, 255, 0.04)',
-                      color: isSelected ? '#38bdf8' : '#e2e8f0',
+                      border: isSelected ? '1px solid rgba(255, 255, 255, 0.55)' : '1px solid rgba(255, 255, 255, 0.12)',
+                      backgroundColor: isSelected ? 'rgba(255, 255, 255, 0.14)' : '#000000',
+                      color: isSelected ? '#ffffff' : '#d4d4d8',
                       transition: 'all 0.15s ease'
                     }}
                   >
@@ -216,9 +268,9 @@ export default function CustomTipModal({
                       width: '36px',
                       height: '38px',
                       borderRadius: '6px',
-                      border: currency === curr ? '1px solid #38bdf8' : '1px solid rgba(255, 255, 255, 0.1)',
-                      backgroundColor: currency === curr ? 'rgba(56, 189, 248, 0.2)' : 'rgba(255, 255, 255, 0.03)',
-                      color: currency === curr ? '#38bdf8' : '#cbd5e1',
+                      border: currency === curr ? '1px solid rgba(255, 255, 255, 0.55)' : '1px solid rgba(255, 255, 255, 0.12)',
+                      backgroundColor: currency === curr ? 'rgba(255, 255, 255, 0.14)' : '#000000',
+                      color: currency === curr ? '#ffffff' : '#d4d4d8',
                       fontWeight: 700,
                       cursor: 'pointer'
                     }}
@@ -237,9 +289,9 @@ export default function CustomTipModal({
                 style={{
                   flex: 1,
                   height: '38px',
-                  backgroundColor: '#090a0f',
+                  backgroundColor: '#000000',
                   border: '1px solid rgba(255, 255, 255, 0.12)',
-                  borderRadius: '6px',
+                  borderRadius: '8px',
                   color: '#ffffff',
                   padding: '0 12px',
                   fontSize: '14px',
@@ -263,9 +315,9 @@ export default function CustomTipModal({
               placeholder="Message to display on overlay..."
               style={{
                 width: '100%',
-                backgroundColor: '#090a0f',
+                backgroundColor: '#000000',
                 border: '1px solid rgba(255, 255, 255, 0.12)',
-                borderRadius: '6px',
+                borderRadius: '8px',
                 color: '#ffffff',
                 padding: '10px 12px',
                 fontSize: '13px',
@@ -290,9 +342,9 @@ export default function CustomTipModal({
                     fontWeight: 700,
                     padding: '2px 8px',
                     borderRadius: '4px',
-                    border: durationMode === 'tier' ? '1px solid #38bdf8' : '1px solid rgba(255,255,255,0.1)',
-                    backgroundColor: durationMode === 'tier' ? 'rgba(56,189,248,0.2)' : 'transparent',
-                    color: durationMode === 'tier' ? '#38bdf8' : '#94a3b8',
+                    border: durationMode === 'tier' ? '1px solid rgba(255, 255, 255, 0.55)' : '1px solid rgba(255, 255, 255, 0.12)',
+                    backgroundColor: durationMode === 'tier' ? 'rgba(255, 255, 255, 0.14)' : '#000000',
+                    color: durationMode === 'tier' ? '#ffffff' : '#a1a1aa',
                     cursor: 'pointer'
                   }}
                 >
@@ -306,9 +358,9 @@ export default function CustomTipModal({
                     fontWeight: 700,
                     padding: '2px 8px',
                     borderRadius: '4px',
-                    border: durationMode === 'custom' ? '1px solid #38bdf8' : '1px solid rgba(255,255,255,0.1)',
-                    backgroundColor: durationMode === 'custom' ? 'rgba(56,189,248,0.2)' : 'transparent',
-                    color: durationMode === 'custom' ? '#38bdf8' : '#94a3b8',
+                    border: durationMode === 'custom' ? '1px solid rgba(255, 255, 255, 0.55)' : '1px solid rgba(255, 255, 255, 0.12)',
+                    backgroundColor: durationMode === 'custom' ? 'rgba(255, 255, 255, 0.14)' : '#000000',
+                    color: durationMode === 'custom' ? '#ffffff' : '#a1a1aa',
                     cursor: 'pointer'
                   }}
                 >
@@ -325,7 +377,10 @@ export default function CustomTipModal({
                 step="1"
                 value={customSeconds}
                 onChange={(e) => setCustomSeconds(parseInt(e.target.value, 10))}
-                style={{ width: '100%' }}
+                style={{
+                  width: '100%',
+                  '--range-progress': `${Math.max(0, Math.min(100, ((customSeconds - 5) / (120 - 5)) * 100))}%`,
+                }}
               />
             )}
           </div>
@@ -334,7 +389,7 @@ export default function CustomTipModal({
           <div style={{ display: 'flex', gap: '10px', marginTop: '4px' }}>
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               style={{
                 flex: 1,
                 padding: '10px 0',
@@ -354,18 +409,18 @@ export default function CustomTipModal({
               style={{
                 flex: 2,
                 padding: '10px 0',
-                borderRadius: '8px',
+                borderRadius: '10px',
                 border: 'none',
-                background: 'linear-gradient(90deg, #0284c7, #0369a1)',
-                color: '#ffffff',
+                background: '#ffffff',
+                color: '#000000',
                 fontSize: '13.5px',
-                fontWeight: 700,
+                fontWeight: 800,
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: '8px',
-                boxShadow: '0 4px 14px rgba(2, 132, 199, 0.35)'
+                boxShadow: '0 8px 24px rgba(255, 255, 255, 0.14)'
               }}
             >
               <Tv size={16} />
@@ -374,6 +429,7 @@ export default function CustomTipModal({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

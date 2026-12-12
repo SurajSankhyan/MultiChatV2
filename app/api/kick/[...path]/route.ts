@@ -7,10 +7,9 @@ import util from 'util';
 
 const execFilePromise = util.promisify(execFile);
 
-// In-memory server-side cache for Kick API responses (25-second TTL)
-// Prevents Cloudflare IP rate-limits and reduces server workload by 99% for concurrent streamers
+// In-memory server-side cache for Kick API responses (6-second TTL)
 const kickApiCache = new Map<string, { data: any; expiresAt: number }>();
-const CACHE_TTL_MS = 25000; // 25 seconds
+const CACHE_TTL_MS = 6000;
 
 const curlBin = process.platform === 'win32' ? 'curl.exe' : 'curl';
 
@@ -47,15 +46,21 @@ export async function OPTIONS() {
 
 export async function GET(request: Request, { params }: { params: Promise<{ path: string[] }> }) {
   const { searchParams } = new URL(request.url);
+  const bypassCache = searchParams.get('fresh') === '1';
+  const cleanParams = new URLSearchParams(searchParams);
+  cleanParams.delete('fresh');
   const { path } = await params;
   const subPath = path.join('/');
-  const targetUrl = `https://kick.com/${subPath}${searchParams.toString() ? `?${searchParams.toString()}` : ''}`;
+  const qs = cleanParams.toString();
+  const targetUrl = `https://kick.com/${subPath}${qs ? `?${qs}` : ''}`;
   const cacheKey = targetUrl.toLowerCase();
 
-  // 1. Return fresh cached response if available
-  const cached = kickApiCache.get(cacheKey);
-  if (cached && Date.now() < cached.expiresAt) {
-    return NextResponse.json(cached.data, { headers: corsHeaders });
+  // 1. Return fresh cached response if available (unless fresh=1 requested)
+  if (!bypassCache) {
+    const cached = kickApiCache.get(cacheKey);
+    if (cached && Date.now() < cached.expiresAt) {
+      return NextResponse.json(cached.data, { headers: corsHeaders });
+    }
   }
 
   const headers = new Headers();

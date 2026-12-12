@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { Tv, Calendar, Users, Star, User, Ban, X, ExternalLink, Maximize2, Minimize2, Volume2 } from 'lucide-react';
 import { SpeakerIcon } from './CustomIcons';
 import PlatformLogo, { DefaultSubscriberBadge, KickGiftedSubsBadge, TwitchDefaultSubscriberBadge } from './PlatformLogo';
@@ -1083,14 +1084,16 @@ export default function ChatterInsights({
   };
   const platformColor = platformColors[chatter.platform] || '#ffffff';
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <div className={`chatter-modal-overlay ${isClosing ? 'closing' : ''}`} onClick={handleClose}>
       <div 
         className={`chatter-modal-container ${isClosing ? 'closing' : ''}`} 
         onClick={(e) => e.stopPropagation()}
         style={{
           borderTop: `4px solid ${platformColor}`,
-          boxShadow: `0 20px 40px rgba(0, 0, 0, 0.6), 0 0 15px ${platformColor}1e`
+          boxShadow: `0 24px 60px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.08)`
         }}
       >
         {/* Modal Header */}
@@ -1671,6 +1674,7 @@ export default function ChatterInsights({
           </defs>
         </svg>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

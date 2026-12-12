@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/utils/supabase/client';
 import '@/multichat/index.css';
-import { Loader2 } from 'lucide-react';
+import { GeometricLoader } from '@/components/ui/GeometricLoader';
 
 // Load MultiChat App dynamically to disable Server-Side Rendering
 // and show a clean loading fallback while dynamic components load
@@ -14,9 +14,8 @@ const MultiChatApp = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="min-h-screen bg-[#020202] flex flex-col items-center justify-center">
-        <Loader2 className="w-10 h-10 text-[#00F0FF] animate-spin mb-4" />
-        <p className="text-slate-400 text-sm select-none">Loading dashboard...</p>
+      <div className="min-h-screen bg-black flex flex-col items-center justify-center">
+        <GeometricLoader label="Loading dashboard..." />
       </div>
     )
   }

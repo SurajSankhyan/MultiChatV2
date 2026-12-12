@@ -7,6 +7,10 @@ export class KickChatClient {
     this.onMessage = onMessageCallback;
     this.onStatus = onStatusCallback; // (channel, status: 'connecting' | 'connected' | 'disconnected')
     this.channelsMap = new Map(); // channelName (slug) -> chatroomId
+    this.channelIdsMap = new Map(); // channelName (slug) -> channelId
+    this.liveStates = new Map(); // channelName (slug) -> boolean
+    this.esRetryTimers = new Map(); // channelName (slug) -> timeout id
+    this.esRetryAttempts = new Map(); // channelName (slug) -> retry count
     this.pendingChannels = new Set(); // channels to subscribe once connected
     this.isConnected = false;
     this.isManuallyDisconnected = false;
@@ -86,11 +90,14 @@ export class KickChatClient {
   }
 
   // Fetch with local proxy first, then fallback to public proxies
-  async fetchWithProxyFallback(url) {
+  async fetchWithProxyFallback(url, options = {}) {
+    const { bypassCache = false } = options;
     // 1. Try local proxy first (runs via Next server proxy with server-side fetch / curl fallback)
     if (url.startsWith('https://kick.com')) {
       const prefix = typeof window !== 'undefined' ? '' : (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000');
-      const localProxyUrl = url.replace('https://kick.com', `${prefix}/api/kick`);
+      const baseProxyUrl = url.replace('https://kick.com', `${prefix}/api/kick`);
+      const sep = baseProxyUrl.includes('?') ? '&' : '?';
+      const localProxyUrl = bypassCache ? `${baseProxyUrl}${sep}fresh=1` : baseProxyUrl;
       try {
         console.log(`Kick client: trying local proxy: ${localProxyUrl}`);
         const res = await fetch(localProxyUrl);
@@ -212,76 +219,19 @@ export class KickChatClient {
       }
 
       this.channelsMap.set(cleanName, chatroomId);
-
-      // Close previous EventSource if exists for this channel
-      if (this.eventSources.has(cleanName)) {
-        try { this.eventSources.get(cleanName).close(); } catch (e) {}
-        this.eventSources.delete(cleanName);
+      const channelId = String(data?.chatroom?.channel_id || data?.id || this.channelIdsMap.get(cleanName) || '');
+      if (channelId) {
+        this.channelIdsMap.set(cleanName, channelId);
       }
 
-      // Subscribe to Kick chatroom via Next.js SSE relay
-      const channelId = String(data?.chatroom?.channel_id || data?.id || '');
-      const sseUrl = `/api/kick/stream?channel=${encodeURIComponent(cleanName)}&chatroomId=${encodeURIComponent(chatroomId)}&channelId=${encodeURIComponent(channelId)}`;
-      
-      try {
-        const es = new EventSource(sseUrl);
-        this.eventSources.set(cleanName, es);
+      const initialLive = Boolean(data && data.livestream && data.livestream.is_live !== false);
+      this.liveStates.set(cleanName, initialLive);
 
-        es.onmessage = (event) => {
-          try {
-            const payload = JSON.parse(event.data);
-            const rawMsg = typeof payload.data === 'string' ? JSON.parse(payload.data) : payload.data;
-            if (!rawMsg) return;
-
-            const evtName = String(payload.event || rawMsg.event || rawMsg.type || '').toLowerCase();
-
-            // 1. Kick KICKs Virtual Gifts (KicksGifted / kicks_gifted / gift payload)
-            if (
-              evtName.includes('kicksgifted') ||
-              evtName.includes('kicks_gifted') ||
-              evtName.includes('kicks.gifted') ||
-              Boolean(rawMsg.gift) ||
-              Boolean(rawMsg.metadata?.gift)
-            ) {
-              this.parseKickGiftEvent(cleanName, rawMsg);
-              return;
-            }
-
-            // 2. Kick Gifted Subscriptions
-            if (
-              evtName.includes('giftedsubscriptions') ||
-              evtName.includes('luckyuserswhogotgiftsubscriptions') ||
-              Array.isArray(rawMsg.gifted_usernames)
-            ) {
-              this.parseKickGiftedSubsEvent(cleanName, rawMsg);
-              return;
-            }
-
-            // 3. Kick New / Resubscription
-            if (evtName.includes('subscriptionevent') && !evtName.includes('gifted')) {
-              this.parseKickSubscriptionEvent(cleanName, rawMsg);
-              return;
-            }
-
-            // 4. Standard Kick Chat Message
-            if (evtName.includes('chatmessage') || rawMsg.content || rawMsg.message || rawMsg.sender) {
-              this.parseChatMessage(payload.channel || `chatrooms.${chatroomId}.v2`, rawMsg);
-            }
-          } catch (err) {
-            console.error('Error parsing Kick SSE message:', err);
-          }
-        };
-
-        es.onerror = (err) => {
-          console.warn(`Kick SSE notice for ${cleanName}:`, err);
-        };
-      } catch (sseErr) {
-        console.error('Failed to initialize Kick EventSource:', sseErr);
-      }
+      this.openStream(cleanName, chatroomId, channelId);
 
       let startTime = null;
       let viewers = null;
-      if (data && data.livestream && data.livestream.is_live !== false) {
+      if (initialLive) {
         if (data.livestream.created_at) startTime = data.livestream.created_at;
         if (data.livestream.viewer_count !== undefined) viewers = data.livestream.viewer_count;
         this.onStatus(cleanName, 'connected', { startTime, viewers });
@@ -291,7 +241,7 @@ export class KickChatClient {
 
       console.log(`Subscribed to Kick chat via SSE: ${cleanName} (id: ${chatroomId})`);
 
-      // Periodic viewer count update for Kick
+      // Periodic viewer count + live transition poll for Kick
       if (!this.viewerIntervals) {
         this.viewerIntervals = new Map();
       }
@@ -300,9 +250,39 @@ export class KickChatClient {
       }
       const intervalId = setInterval(async () => {
         try {
-          console.log(`Kick client: polling viewer count for ${cleanName}`);
-          const updatedData = await this.fetchWithProxyFallback(targetUrls[0]);
-          if (updatedData && updatedData.livestream && updatedData.livestream.is_live !== false) {
+          const updatedData = await this.fetchWithProxyFallback(targetUrls[0], { bypassCache: true });
+          const nextCid = updatedData?.chatroom?.id || updatedData?.chatroom_id;
+          const nextChId = updatedData?.chatroom?.channel_id || updatedData?.id;
+          const activeCid = String(nextCid || this.channelsMap.get(cleanName) || chatroomId);
+          const activeChId = String(nextChId || this.channelIdsMap.get(cleanName) || channelId || '');
+
+          if (nextCid && String(nextCid) !== String(this.channelsMap.get(cleanName))) {
+            this.channelsMap.set(cleanName, activeCid);
+            try { localStorage.setItem(`prochat_kick_chatroom_id_${cleanName}`, activeCid); } catch {}
+          }
+          if (nextChId) {
+            this.channelIdsMap.set(cleanName, String(nextChId));
+          }
+          if (updatedData?.subscriber_badges) {
+            this.subscriberBadgesMap.set(cleanName, updatedData.subscriber_badges);
+            try { localStorage.setItem(`prochat_kick_subscriber_badges_${cleanName}`, JSON.stringify(updatedData.subscriber_badges)); } catch {}
+          }
+
+          const wasLive = Boolean(this.liveStates.get(cleanName));
+          const isNowLive = Boolean(updatedData && updatedData.livestream && updatedData.livestream.is_live !== false);
+          this.liveStates.set(cleanName, isNowLive);
+
+          const currentEs = this.eventSources.get(cleanName);
+          const esClosed = !currentEs || (typeof EventSource !== 'undefined' && currentEs.readyState === EventSource.CLOSED);
+
+          // Automatically re-open SSE stream on offline->LIVE transition, chatroom change, or closed stream
+          if ((!wasLive && isNowLive) || esClosed || (nextCid && String(nextCid) !== String(chatroomId))) {
+            console.log(`Kick client: refreshing SSE stream for ${cleanName} (wasLive=${wasLive}, isNowLive=${isNowLive}, esClosed=${esClosed})`);
+            chatroomId = activeCid;
+            this.openStream(cleanName, activeCid, activeChId);
+          }
+
+          if (isNowLive) {
             const startT = updatedData.livestream.created_at;
             const viewC = updatedData.livestream.viewer_count || 0;
             this.onStatus(cleanName, 'connected', { startTime: startT, viewers: viewC });
@@ -322,8 +302,106 @@ export class KickChatClient {
     }
   }
 
+  openStream(cleanName, chatroomId, channelId = '') {
+    if (typeof window === 'undefined' || typeof EventSource === 'undefined') return;
+    if (!this.channelsMap.has(cleanName) || this.isManuallyDisconnected) return;
+
+    if (this.esRetryTimers.has(cleanName)) {
+      clearTimeout(this.esRetryTimers.get(cleanName));
+      this.esRetryTimers.delete(cleanName);
+    }
+
+    if (this.eventSources.has(cleanName)) {
+      try { this.eventSources.get(cleanName).close(); } catch (e) {}
+      this.eventSources.delete(cleanName);
+    }
+
+    const sseUrl = `/api/kick/stream?channel=${encodeURIComponent(cleanName)}&chatroomId=${encodeURIComponent(chatroomId)}&channelId=${encodeURIComponent(channelId || '')}`;
+
+    try {
+      const es = new EventSource(sseUrl);
+      this.eventSources.set(cleanName, es);
+
+      es.onopen = () => {
+        this.esRetryAttempts.set(cleanName, 0);
+      };
+
+      es.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(event.data);
+          const rawMsg = typeof payload.data === 'string' ? JSON.parse(payload.data) : payload.data;
+          if (!rawMsg) return;
+
+          const evtName = String(payload.event || rawMsg.event || rawMsg.type || '').toLowerCase();
+
+          // 1. Kick KICKs Virtual Gifts (KicksGifted / kicks_gifted / gift payload)
+          if (
+            evtName.includes('kicksgifted') ||
+            evtName.includes('kicks_gifted') ||
+            evtName.includes('kicks.gifted') ||
+            Boolean(rawMsg.gift) ||
+            Boolean(rawMsg.metadata?.gift)
+          ) {
+            this.parseKickGiftEvent(cleanName, rawMsg);
+            return;
+          }
+
+          // 2. Kick Gifted Subscriptions
+          if (
+            evtName.includes('giftedsubscriptions') ||
+            evtName.includes('luckyuserswhogotgiftsubscriptions') ||
+            Array.isArray(rawMsg.gifted_usernames)
+          ) {
+            this.parseKickGiftedSubsEvent(cleanName, rawMsg);
+            return;
+          }
+
+          // 3. Kick New / Resubscription
+          if (evtName.includes('subscriptionevent') && !evtName.includes('gifted')) {
+            this.parseKickSubscriptionEvent(cleanName, rawMsg);
+            return;
+          }
+
+          // 4. Standard Kick Chat Message
+          if (evtName.includes('chatmessage') || rawMsg.content || rawMsg.message || rawMsg.sender) {
+            this.parseChatMessage(payload.channel || `chatrooms.${chatroomId}.v2`, rawMsg);
+          }
+        } catch (err) {
+          console.error('Error parsing Kick SSE message:', err);
+        }
+      };
+
+      es.onerror = () => {
+        if (!this.channelsMap.has(cleanName) || this.isManuallyDisconnected) return;
+        try { es.close(); } catch (e) {}
+        if (this.eventSources.get(cleanName) === es) {
+          this.eventSources.delete(cleanName);
+        }
+        const attempt = (this.esRetryAttempts.get(cleanName) || 0) + 1;
+        this.esRetryAttempts.set(cleanName, attempt);
+        const delayMs = Math.min(15000, 3000 * attempt);
+        const timer = setTimeout(() => {
+          if (this.channelsMap.has(cleanName) && !this.isManuallyDisconnected) {
+            this.openStream(
+              cleanName,
+              this.channelsMap.get(cleanName),
+              this.channelIdsMap.get(cleanName) || channelId
+            );
+          }
+        }, delayMs);
+        this.esRetryTimers.set(cleanName, timer);
+      };
+    } catch (sseErr) {
+      console.error('Failed to initialize Kick EventSource:', sseErr);
+    }
+  }
+
   leave(channelName) {
     const cleanName = channelName.toLowerCase().replace('@', '').trim();
+    if (this.esRetryTimers && this.esRetryTimers.has(cleanName)) {
+      clearTimeout(this.esRetryTimers.get(cleanName));
+      this.esRetryTimers.delete(cleanName);
+    }
     if (this.eventSources.has(cleanName)) {
       try {
         this.eventSources.get(cleanName).close();
@@ -332,6 +410,9 @@ export class KickChatClient {
     }
 
     this.channelsMap.delete(cleanName);
+    this.channelIdsMap?.delete(cleanName);
+    this.liveStates?.delete(cleanName);
+    this.esRetryAttempts?.delete(cleanName);
     this.onStatus(cleanName, 'disconnected');
     this.pendingChannels.delete(cleanName);
 
@@ -344,7 +425,14 @@ export class KickChatClient {
   disconnect() {
     this.isManuallyDisconnected = true;
     this.channelsMap.clear();
+    this.channelIdsMap?.clear();
+    this.liveStates?.clear();
+    this.esRetryAttempts?.clear();
     this.pendingChannels.clear();
+    if (this.esRetryTimers) {
+      this.esRetryTimers.forEach(timerId => clearTimeout(timerId));
+      this.esRetryTimers.clear();
+    }
     if (this.viewerIntervals) {
       this.viewerIntervals.forEach(intervalId => clearInterval(intervalId));
       this.viewerIntervals.clear();
@@ -557,7 +645,7 @@ export class KickChatClient {
   parseChatMessage(pusherChannel, msg) {
     if (msg?.id && this.trackSeenEventId(`kick-chat-${msg.id}`)) return;
     console.log("KICK_RAW_MSG", msg);
-    // Locate channel name from chatroomId
+    // Locate channel name from chatroomId or channelId
     let channelName = '';
     const chatroomIdMatch = pusherChannel.match(/chatrooms?[\._](\d+)/);
     if (chatroomIdMatch) {
@@ -572,6 +660,18 @@ export class KickChatClient {
         for (const [ch] of this.channelsMap.entries()) {
           const cachedId = localStorage.getItem(`prochat_kick_chatroom_id_${ch}`);
           if (cachedId && (Number(cachedId) === Number(cid) || String(cachedId) === String(cid))) {
+            channelName = ch;
+            break;
+          }
+        }
+      }
+    }
+    if (!channelName && this.channelIdsMap) {
+      const chIdMatch = pusherChannel.match(/channels?[\._](\d+)/);
+      if (chIdMatch) {
+        const matchedChId = String(chIdMatch[1]);
+        for (const [ch, id] of this.channelIdsMap.entries()) {
+          if (String(id) === matchedChId) {
             channelName = ch;
             break;
           }

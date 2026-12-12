@@ -6,6 +6,7 @@ import { YoutubeChatClient, calculateYoutubeTop3Ranks } from '../utils/youtubeCh
 import { ChatSimulator } from '../utils/simulator';
 import PlatformLogo, { DefaultSubscriberBadge, KickGiftedSubsBadge, TwitchDefaultSubscriberBadge } from './PlatformLogo';
 import HighlightOverlay from './HighlightOverlay';
+import { IS_TEST_MODE } from '../App';
 
 const getTextShadowStyle = (outline, shadow) => {
   const parts = [];
@@ -81,7 +82,10 @@ export default function OverlayView() {
   if (overlayMode === 'highlight') {
     return <HighlightOverlay />;
   }
+  return <RollingOverlayView />;
+}
 
+function RollingOverlayView() {
   const [messages, setMessages] = useState([]);
   const [fadingMsgIds, setFadingMsgIds] = useState(new Set());
   const youtubeTop3Ranks = React.useMemo(() => calculateYoutubeTop3Ranks(messages), [messages]);
@@ -742,14 +746,21 @@ export default function OverlayView() {
       youtubeChannels.forEach(ch => youtubeClient.join(ch.name));
     }
 
-    // Initialize Simulator for simulated streams
+    // Initialize Simulator for simulated streams or global Test Mode
     let simulator = null;
     const simulatedChannels = activeChannels.filter(ch => 
-      ch.platform === 'tiktok' || ch.platform === 'rumble' || ch.platform === 'x'
+      ch.platform === 'tiktok' || ch.platform === 'rumble' || ch.platform === 'x' || String(ch.id || '').startsWith('demo-')
     );
-    if (simulatedChannels.length > 0) {
+    const channelsToSim = simulatedChannels.length > 0
+      ? simulatedChannels
+      : (IS_TEST_MODE
+          ? [
+              { id: 'demo-youtube', name: 'DemoStreamerYT', platform: 'youtube', enabled: true }
+            ]
+          : []);
+    if (channelsToSim.length > 0) {
       simulator = new ChatSimulator(handleNewMessage);
-      simulator.start(simulatedChannels);
+      simulator.start(channelsToSim);
     }
 
     return () => {

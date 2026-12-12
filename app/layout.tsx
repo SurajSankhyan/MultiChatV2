@@ -1,20 +1,49 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Inter, Outfit, Plus_Jakarta_Sans, Changa_One, Poppins } from "next/font/google";
 import "./globals.css";
+import { ThemeResetter } from "@/components/layout/ThemeResetter";
+import { PerformanceRuntime } from "@/components/layout/PerformanceRuntime";
+import { GooeyFilter } from "@/components/ui/GooeyToggle";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const inter = Inter({
   subsets: ["latin"],
+  variable: "--font-inter",
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const outfit = Outfit({
   subsets: ["latin"],
+  variable: "--font-outfit",
+});
+
+const jakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  variable: "--font-jakarta",
+});
+
+const changaOne = Changa_One({
+  weight: "400",
+  style: ["normal", "italic"],
+  subsets: ["latin"],
+  variable: "--font-changa-one",
+});
+
+const poppins = Poppins({
+  weight: ["400", "500", "600", "700", "800", "900"],
+  subsets: ["latin"],
+  variable: "--font-poppins",
 });
 
 export const metadata: Metadata = {
   title: "MultiChat - Live Streaming Dashboard",
-  description: "Unified live streaming chat & moderation dashboard for YouTube, Twitch, and Kick.",
+  description:
+    "Unified live streaming chat & moderation dashboard for YouTube, Twitch, and Kick.",
+  icons: {
+    icon: [
+      { url: "/favicon.svg", type: "image/svg+xml" },
+    ],
+    shortcut: "/favicon.svg",
+    apple: "/favicon.svg",
+  },
 };
 
 export const viewport: Viewport = {
@@ -22,8 +51,21 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 5,
   userScalable: true,
-  themeColor: "#020202",
+  themeColor: "#000000",
 };
+
+const getOrigin = (rawUrl?: string) => {
+  if (!rawUrl) return null;
+  try {
+    return new URL(rawUrl).origin;
+  } catch {
+    return null;
+  }
+};
+
+const supabaseOrigin = getOrigin(process.env.NEXT_PUBLIC_SUPABASE_URL);
+
+const PRE_PAINT_INIT_SCRIPT = `(function(){try{var d=document.documentElement;d.classList.add('dark');if(/(?:^|;\\s*)sb-[^=]+-auth-token=/.test(document.cookie)){d.classList.add('has-session');}var c=document.createElement('canvas');var gl=c.getContext('webgl2',{failIfMajorPerformanceCaveat:true})||c.getContext('webgl',{failIfMajorPerformanceCaveat:true});if(!gl){d.classList.add('no-gpu');return;}var ext=gl.getExtension('WEBGL_debug_renderer_info');if(ext){var r=gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)||'';if(/swiftshader|llvmpipe|softpipe|software rasterizer|microsoft basic render driver/i.test(r)){d.classList.add('no-gpu');}}}catch(e){}})();`;
 
 export default function RootLayout({
   children,
@@ -33,10 +75,30 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
       suppressHydrationWarning
+      className={`dark ${inter.variable} ${outfit.variable} ${jakarta.variable} ${changaOne.variable} ${poppins.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col" suppressHydrationWarning>{children}</body>
+      <head>
+        {supabaseOrigin && (
+          <>
+            <link rel="preconnect" href={supabaseOrigin} crossOrigin="anonymous" />
+            <link rel="dns-prefetch" href={supabaseOrigin} />
+          </>
+        )}
+        <link rel="preconnect" href="https://prod.spline.design" crossOrigin="anonymous" />
+        <link rel="dns-prefetch" href="https://prod.spline.design" />
+        <link rel="dns-prefetch" href="https://unpkg.com" />
+        <script dangerouslySetInnerHTML={{ __html: PRE_PAINT_INIT_SCRIPT }} />
+      </head>
+      <body
+        className="font-inter bg-black text-white antialiased min-h-screen overflow-x-clip flex flex-col selection:bg-white/20 selection:text-white"
+        suppressHydrationWarning
+      >
+        <PerformanceRuntime />
+        <GooeyFilter />
+        <ThemeResetter />
+        {children}
+      </body>
     </html>
   );
 }

@@ -107,10 +107,30 @@ export async function GET(req: NextRequest) {
   }
 
   let ws: WebSocket | null = null;
+  let keepaliveTimer: ReturnType<typeof setInterval> | null = null;
   let isClosed = false;
 
   const stream = new ReadableStream({
     start(controller) {
+      const cleanupKeepalive = () => {
+        if (keepaliveTimer) {
+          clearInterval(keepaliveTimer);
+          keepaliveTimer = null;
+        }
+      };
+
+      keepaliveTimer = setInterval(() => {
+        if (isClosed) {
+          cleanupKeepalive();
+          return;
+        }
+        try {
+          controller.enqueue(encoder.encode(': keepalive\n\n'));
+        } catch {
+          cleanupKeepalive();
+        }
+      }, 20000);
+
       // Connect to Kick's Centrifugo WebSocket server
       try {
         // Native Node 22 WebSocket supports custom headers in options
@@ -197,6 +217,7 @@ export async function GET(req: NextRequest) {
         };
 
         ws.onclose = () => {
+          cleanupKeepalive();
           if (!isClosed) {
             try {
               controller.close();
@@ -206,6 +227,7 @@ export async function GET(req: NextRequest) {
         };
 
       } catch (err: any) {
+        cleanupKeepalive();
         console.error('[Kick Stream WS Launch Error]:', err);
         try {
           controller.close();
@@ -215,6 +237,10 @@ export async function GET(req: NextRequest) {
     },
     cancel() {
       isClosed = true;
+      if (keepaliveTimer) {
+        clearInterval(keepaliveTimer);
+        keepaliveTimer = null;
+      }
       if (ws) {
         try {
           ws.close();
