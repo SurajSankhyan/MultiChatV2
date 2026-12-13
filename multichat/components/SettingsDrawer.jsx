@@ -1,6 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Sliders, X, Copy, Check, Plus, Trash2, Tv, Loader2, Info, ExternalLink, ShieldAlert, Key, Gem, User } from 'lucide-react';
+import { Sliders, X, Copy, Check, Plus, Trash2, Tv, Loader2, Info, ExternalLink, ShieldAlert, Key, Gem, User, Search } from 'lucide-react';
+import {
+  TIP_MAP_UPDATED_EVENT,
+  getTipUserMappings,
+  addAliasToProfile,
+  removeAliasFromProfile,
+  deleteTipUserMapping,
+  clearAllTipUserMappings
+} from '../utils/tipUserMap';
 import { AnimatePresence, motion } from 'framer-motion';
 import PlatformLogo from './PlatformLogo';
 import AnimatedDropdown from './ui/animated-dropdown';
@@ -14,7 +22,8 @@ import {
   ConnectIcon,
   OverlayV2Icon,
   CrownIcon,
-  UserIcon
+  UserIcon,
+  WritingIcon
 } from './CustomIcons';
 
 const getFilledRangeStyle = (value, min, max, extra = {}) => {
@@ -331,6 +340,20 @@ export default function SettingsDrawer({
   const [deviceAuthInfo, setDeviceAuthInfo] = useState(null);
   const [innertubeCookie, setInnertubeCookie] = useState('');
   const [newWord, setNewWord] = useState('');
+  const [tipMappings, setTipMappings] = useState([]);
+  const [tipMapSearch, setTipMapSearch] = useState('');
+  const [aliasDrafts, setAliasDrafts] = useState({});
+
+  useEffect(() => {
+    const syncMappings = () => setTipMappings(getTipUserMappings());
+    syncMappings();
+    window.addEventListener(TIP_MAP_UPDATED_EVENT, syncMappings);
+    window.addEventListener('storage', syncMappings);
+    return () => {
+      window.removeEventListener(TIP_MAP_UPDATED_EVENT, syncMappings);
+      window.removeEventListener('storage', syncMappings);
+    };
+  }, [isOpen]);
 
   const currentUserEmail = user?.email || (typeof window !== 'undefined' ? localStorage.getItem('prochat_user_email') : '');
 
@@ -992,6 +1015,15 @@ export default function SettingsDrawer({
           >
             <OverlayV2Icon className="settings-tab-icon" size={16} />
             <span className="settings-tab-label">Overlay</span>
+          </button>
+
+          <button 
+            className={`settings-tab ${activeTab === 'tipmapping' ? 'active' : ''}`} 
+            onClick={() => setActiveTab('tipmapping')} 
+            type="button"
+          >
+            <WritingIcon className="settings-tab-icon" size={16} />
+            <span className="settings-tab-label">Tip Mapping</span>
           </button>
 
           <button 
@@ -2687,7 +2719,7 @@ export default function SettingsDrawer({
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <div>
                             <div style={{ fontSize: 13, fontWeight: 600, color: '#d4d4d4' }}>Auto-Trigger Super Chats, Gifts &amp; Memberships</div>
-                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Automatically stack live Super Chats, gifts, memberships &amp; external tips (manual highlight still works)</div>
+                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Automatically stack live native Super Chats, Jewels/gifts &amp; memberships (ignores bots; external tips stay manual)</div>
                           </div>
                           <label className="switch">
                             <input
@@ -3099,6 +3131,280 @@ export default function SettingsDrawer({
                     spellCheck="false"
                   />
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 6B: TIP USER MAPPING (Below Overlay & Above Premium) */}
+          {activeTab === 'tipmapping' && (
+            <div className="settings-section" id="tipmapping">
+              <div
+                className="settings-section-card"
+                style={{
+                  background: '#0d0d0d',
+                  border: '1px solid rgba(255, 255, 255, 0.12)',
+                  boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.08)',
+                }}
+              >
+                <div className="tip-map-header-row">
+                  <div className="settings-header-secondary" style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, borderBottom: 'none', paddingBottom: 0 }}>
+                    <img
+                      src="/icons/writing.svg"
+                      alt=""
+                      width={16}
+                      height={16}
+                      style={{ width: '16px', height: '16px', objectFit: 'contain', display: 'block', flexShrink: 0 }}
+                    />
+                    <span>Tip Donor User Mapping</span>
+                    <span className="tip-map-count-pill">
+                      {tipMappings.length} linked
+                    </span>
+                  </div>
+
+                  {tipMappings.length > 0 && (
+                    <button
+                      type="button"
+                      className="tip-map-clear-btn"
+                      onClick={() => clearAllTipUserMappings()}
+                      style={{
+                        padding: '6px 11px',
+                        borderRadius: '8px',
+                        background: '#000000',
+                        border: '1px solid rgba(255, 255, 255, 0.12)',
+                        color: '#d4d4d8',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        transition: 'all 0.2s ease',
+                      }}
+                    >
+                      <Trash2 size={13} />
+                      <span>Clear All</span>
+                    </button>
+                  )}
+                </div>
+
+                <span style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.55 }}>
+                  Pair a bot tip alert (e.g. <code style={{ color: '#e4e4e7', background: '#141414', padding: '1px 5px', borderRadius: '4px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>@StreamElements Jethiya UPI ₹1.00</code>) with a chatter once to save them here. Future tips from any of their bot names will refresh their DP, username &amp; badges and launch automatically. Press <kbd style={{ background: '#141414', border: '1px solid rgba(255, 255, 255, 0.14)', padding: '1px 6px', borderRadius: '4px', color: '#fff', fontSize: '11.5px', fontWeight: 700 }}>ESC</kbd> within 60s after linking to undo a wrong match.
+                </span>
+
+                {/* Search Box */}
+                <div className="tip-map-search-box">
+                  <Search size={15} style={{ color: '#71717a', flexShrink: 0 }} />
+                  <input
+                    type="text"
+                    className="tip-map-search-input"
+                    value={tipMapSearch}
+                    onChange={(e) => setTipMapSearch(e.target.value)}
+                    placeholder="Search saved viewers or bot aliases (e.g. Jethiya)..."
+                  />
+                  {tipMapSearch && (
+                    <button
+                      type="button"
+                      className="tip-map-search-clear"
+                      onClick={() => setTipMapSearch('')}
+                      aria-label="Clear search"
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
+
+                {/* Saved Mappings List */}
+                {(() => {
+                  const q = tipMapSearch.trim().toLowerCase();
+                  const filtered = tipMappings.filter((p) => {
+                    if (!q) return true;
+                    const matchName =
+                      (p.displayName || '').toLowerCase().includes(q) ||
+                      (p.username || '').toLowerCase().includes(q);
+                    const matchAlias =
+                      Array.isArray(p.aliases) &&
+                      p.aliases.some((a) => a.toLowerCase().includes(q));
+                    return matchName || matchAlias;
+                  });
+
+                  if (filtered.length === 0) {
+                    return (
+                      <div
+                        style={{
+                          padding: '26px 18px',
+                          borderRadius: '12px',
+                          background: '#000000',
+                          border: '1px dashed rgba(255, 255, 255, 0.14)',
+                          textAlign: 'center',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          gap: '10px',
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: '40px',
+                            height: '40px',
+                            borderRadius: '9999px',
+                            background: '#0d0d0d',
+                            border: '1px solid rgba(255, 255, 255, 0.12)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <img
+                            src="/icons/writing.svg"
+                            alt=""
+                            width={18}
+                            height={18}
+                            style={{ width: '18px', height: '18px', objectFit: 'contain', opacity: 0.78 }}
+                          />
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'center' }}>
+                          <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#ffffff' }}>
+                            {tipMappings.length === 0 ? 'No linked tip donors yet' : 'No matching viewer or alias found'}
+                          </span>
+                          <span style={{ fontSize: '12px', color: '#71717a', maxWidth: '410px', lineHeight: 1.5 }}>
+                            {tipMappings.length === 0
+                              ? 'Click Highlight on a bot tip message in chat, then click the real viewer who sent it — they will appear here automatically.'
+                              : 'Try searching a different viewer handle or bot donor name.'}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      {filtered.map((profile) => {
+                        const draft = aliasDrafts[profile.profileKey] || '';
+                        const labels = Array.isArray(profile.aliasLabels) && profile.aliasLabels.length === profile.aliases?.length
+                          ? profile.aliasLabels
+                          : (profile.aliases || []);
+                        const primaryName = profile.displayName || profile.username || 'Viewer';
+                        const showHandle =
+                          Boolean(profile.username) &&
+                          profile.username.toLowerCase() !== primaryName.toLowerCase();
+
+                        return (
+                          <div key={profile.profileKey} className="tip-map-profile-card">
+                            {/* Top Row: Viewer Profile + Unlink */}
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '11px', minWidth: 0 }}>
+                                <img
+                                  src={profile.avatarUrl || '/icons/user.svg'}
+                                  alt={primaryName}
+                                  referrerPolicy="no-referrer"
+                                  style={{
+                                    width: '38px',
+                                    height: '38px',
+                                    borderRadius: '9999px',
+                                    objectFit: 'cover',
+                                    background: '#141414',
+                                    border: '1px solid rgba(255, 255, 255, 0.16)',
+                                    flexShrink: 0,
+                                  }}
+                                  onError={(e) => {
+                                    e.currentTarget.src = '/icons/user.svg';
+                                  }}
+                                />
+                                <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                                    <PlatformLogo platform={profile.platform || 'youtube'} size={14} />
+                                    <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#ffffff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                      {primaryName}
+                                    </span>
+                                  </div>
+                                  <span style={{ fontSize: '11.5px', color: '#71717a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                    {showHandle ? `@${profile.username}` : `${labels.length} bot ${labels.length === 1 ? 'name' : 'names'} linked`}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                className="tip-map-unlink-btn"
+                                onClick={() => deleteTipUserMapping(profile.profileKey)}
+                                title="Unlink this viewer"
+                                style={{
+                                  padding: '6px 10px',
+                                  borderRadius: '8px',
+                                  background: '#0d0d0d',
+                                  border: '1px solid rgba(255, 255, 255, 0.12)',
+                                  color: '#d4d4d8',
+                                  fontSize: '12px',
+                                  fontWeight: 600,
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '5px',
+                                  flexShrink: 0,
+                                  transition: 'all 0.2s ease',
+                                }}
+                              >
+                                <Trash2 size={12} />
+                                <span>Unlink</span>
+                              </button>
+                            </div>
+
+                            {/* Many-to-One Bot Donor Alias Chips */}
+                            <div className="tip-map-aliases-row">
+                              <span style={{ fontSize: '11px', fontWeight: 700, color: '#71717a', textTransform: 'uppercase', letterSpacing: '0.05em', marginRight: '2px' }}>
+                                Bot Names:
+                              </span>
+                              {(profile.aliases || []).map((normAlias, idx) => (
+                                <span key={normAlias} className="tip-map-alias-chip">
+                                  <span>{labels[idx] || normAlias}</span>
+                                  <button
+                                    type="button"
+                                    className="tip-map-alias-remove"
+                                    onClick={() => removeAliasFromProfile(profile.profileKey, normAlias)}
+                                    title={`Remove "${labels[idx] || normAlias}" alias`}
+                                  >
+                                    <X size={11} />
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+
+                            {/* Quick Add Another Bot Name Alias (Many-to-One) */}
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                if (!draft.trim()) return;
+                                addAliasToProfile(profile.profileKey, draft.trim());
+                                setAliasDrafts((prev) => ({ ...prev, [profile.profileKey]: '' }));
+                              }}
+                              style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
+                            >
+                              <input
+                                type="text"
+                                className="tip-map-alias-input"
+                                value={draft}
+                                onChange={(e) =>
+                                  setAliasDrafts((prev) => ({
+                                    ...prev,
+                                    [profile.profileKey]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Add another bot donor name for this user..."
+                              />
+                              <button
+                                type="submit"
+                                className="add-channel-btn tip-map-add-btn"
+                              >
+                                <Plus size={13} />
+                                <span>Add Name</span>
+                              </button>
+                            </form>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}

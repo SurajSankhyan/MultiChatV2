@@ -47,9 +47,16 @@ export function HeaderUtilityCluster({
         setMoreOpen(false);
       }
     };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMoreOpen(false);
+      }
+    };
     document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleKeyDown);
       hoverTimersRef.current.forEach((id) => window.clearTimeout(id));
     };
   }, []);
@@ -290,8 +297,17 @@ export function ProfilePillCard({
         setPopoverOpen(false);
       }
     };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPopoverOpen(false);
+      }
+    };
     document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
   const resolvedAvatar = avatarUrl || '/user.svg';

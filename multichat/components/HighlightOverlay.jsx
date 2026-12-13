@@ -541,6 +541,13 @@ function YtSuperchatStackCard({ item, config, onExpire }) {
 
   useEffect(() => {
     let rafId = null;
+    const triggerExpire = () => {
+      if (!expiredRef.current) {
+        expiredRef.current = true;
+        onExpireRef.current(uid);
+      }
+    };
+
     const step = () => {
       const elapsed = Date.now() - startedAt;
 
@@ -563,18 +570,38 @@ function YtSuperchatStackCard({ item, config, onExpire }) {
       }
 
       if (elapsed >= totalDurationMs) {
-        if (!expiredRef.current) {
-          expiredRef.current = true;
-          onExpireRef.current(uid);
-        }
+        triggerExpire();
         return;
       }
       rafId = requestAnimationFrame(step);
     };
 
     rafId = requestAnimationFrame(step);
+
+    // Wall-clock timeout fallback so backgrounded/throttled OBS tabs never leave cards stuck
+    const remainingMs = Math.max(0, startedAt + totalDurationMs - Date.now());
+    const fallbackTimer = setTimeout(triggerExpire, remainingMs + 50);
+
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        if (Date.now() - startedAt >= totalDurationMs) {
+          triggerExpire();
+        } else {
+          if (rafId) cancelAnimationFrame(rafId);
+          rafId = requestAnimationFrame(step);
+        }
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
+      clearTimeout(fallbackTimer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
     };
   }, [uid, startedAt, totalDurationMs, collapseAtMs]);
 
@@ -898,7 +925,7 @@ function YtSuperchatStackCard({ item, config, onExpire }) {
                           key={idx}
                           src={p.url}
                           alt={p.name}
-                          style={{ width: '28px', verticalAlign: 'middle', margin: '0 3px' }}
+                          style={{ display: 'inline-block', width: '24px', height: '24px', objectFit: 'contain', verticalAlign: 'middle', margin: '0 2px' }}
                         />
                       );
                     }
@@ -942,9 +969,23 @@ export default function HighlightOverlay({ previewData = null }) {
   const autoHideTimerRef = useRef(null);
   const enterTimerRef = useRef(null);
   const exitTimerRef = useRef(null);
-  const lastHandledEventIdRef = useRef(null);
+  const seenEventIdsRef = useRef(new Set());
   const lastSeqRef = useRef(0);
   const lastConfigVersionRef = useRef(-1);
+
+  const hasSeenEventId = useCallback((id) => {
+    return Boolean(id && seenEventIdsRef.current.has(id));
+  }, []);
+
+  const markEventIdSeen = useCallback((id) => {
+    if (!id) return;
+    const set = seenEventIdsRef.current;
+    set.add(id);
+    if (set.size > 500) {
+      const oldest = set.values().next().value;
+      if (oldest) set.delete(oldest);
+    }
+  }, []);
 
   // Read config from URL parameters and localStorage
   const [config, setConfig] = useState(() => {
@@ -1077,6 +1118,31 @@ export default function HighlightOverlay({ previewData = null }) {
     promoteFromQueue();
   }, [config.ytSuperchatMaxVisible, ytStack.length, promoteFromQueue]);
 
+  // Safety sweeper: guarantees expired cards are always evicted & queued cards promoted
+  useEffect(() => {
+    if (ytStack.length === 0 && ytQueueRef.current.length === 0) return;
+    const sweeper = setInterval(() => {
+      const now = Date.now();
+      const maxVis = Math.max(1, Number(configRef.current.ytSuperchatMaxVisible) || 3);
+      setYtStack((prev) => {
+        const alive = prev.filter((it) => now - it.startedAt < it.totalDurationMs + 1200);
+        if (alive.length === prev.length && !(alive.length < maxVis && ytQueueRef.current.length > 0)) {
+          return prev;
+        }
+        if (alive.length < maxVis && ytQueueRef.current.length > 0) {
+          const needed = maxVis - alive.length;
+          const promoted = ytQueueRef.current.splice(0, needed).map((queued) => ({
+            ...queued,
+            startedAt: now,
+          }));
+          return [...alive, ...promoted];
+        }
+        return alive;
+      });
+    }, 1000);
+    return () => clearInterval(sweeper);
+  }, [ytStack.length]);
+
   const handleYtExpire = useCallback((uid) => {
     const maxVis = Math.max(1, Number(configRef.current.ytSuperchatMaxVisible) || 3);
     setYtStack((prev) => {
@@ -1096,12 +1162,10 @@ export default function HighlightOverlay({ previewData = null }) {
   const showHighlight = (data, eventId = null, remainingSecondsOverride = null, startedAtOverride = null) => {
     if (!data) return;
     const resolvedEventId = eventId || data.eventId || null;
-    if (resolvedEventId && lastHandledEventIdRef.current === resolvedEventId) {
+    if (hasSeenEventId(resolvedEventId)) {
       return;
     }
-    if (resolvedEventId) {
-      lastHandledEventIdRef.current = resolvedEventId;
-    }
+    markEventIdSeen(resolvedEventId);
 
     const totalDurationMs = startedAtOverride
       ? computeDurationMs(data, null)
@@ -1157,13 +1221,11 @@ export default function HighlightOverlay({ previewData = null }) {
   };
 
   const hideHighlight = (eventId = null) => {
-    if (eventId && lastHandledEventIdRef.current === eventId) {
+    if (hasSeenEventId(eventId)) {
       return;
     }
-    if (eventId) {
-      lastHandledEventIdRef.current = eventId;
-    }
-    // Clear both classic overlay and YouTube Superchat stack & queue
+    markEventIdSeen(eventId);
+    // Clear both classic overlay and YouTube Superchat stack & waiting queue
     ytQueueRef.current = [];
     setYtStack([]);
 
@@ -1242,7 +1304,18 @@ export default function HighlightOverlay({ previewData = null }) {
           if (typeof json.seq === 'number') lastSeqRef.current = json.seq;
 
           if (pending.length > 0) {
-            for (const ev of pending) {
+            let lastHideIdx = -1;
+            for (let i = 0; i < pending.length; i++) {
+              if (pending[i]?.command === 'hide') {
+                lastHideIdx = i;
+              }
+            }
+            for (let i = 0; i < pending.length; i++) {
+              const ev = pending[i];
+              if (i <= lastHideIdx) {
+                markEventIdSeen(ev?.eventId);
+                continue;
+              }
               if (ev.command === 'show' && ev.data) {
                 const totalMs = computeDurationMs(ev.data);
                 const elapsedMs = ev.updatedAt ? Math.max(0, Date.now() - ev.updatedAt) : 0;
@@ -1250,38 +1323,48 @@ export default function HighlightOverlay({ previewData = null }) {
                 if (remainingSec > 1) {
                   showHighlight(ev.data, ev.eventId, remainingSec, ev.updatedAt || Date.now());
                 } else {
-                  lastHandledEventIdRef.current = ev.eventId;
+                  markEventIdSeen(ev.eventId);
                 }
               } else if (ev.command === 'hide') {
-                lastHandledEventIdRef.current = ev.eventId;
+                markEventIdSeen(ev.eventId);
               }
             }
           } else if (json.eventId && json.eventId !== 'initial') {
             if (json.command === 'show' && json.data) {
-              const totalSec = json.data.isMembership
-                ? 420
-                : (getDurationForAmount(json.data.amountValue) || Number(json.data.autoHideSeconds) || Number(json.overlayConfig?.autoHideSeconds) || Number(configRef.current.autoHideSeconds) || 8);
+              const totalMs = computeDurationMs(json.data);
               const elapsedMs = json.updatedAt ? Math.max(0, Date.now() - json.updatedAt) : 0;
-              const remainingSec = Math.ceil((totalSec * 1000 - elapsedMs) / 1000);
+              const remainingSec = Math.ceil((totalMs - elapsedMs) / 1000);
               if (remainingSec > 1) {
                 showHighlight(json.data, json.eventId, remainingSec, json.updatedAt || Date.now());
               } else {
-                lastHandledEventIdRef.current = json.eventId;
+                markEventIdSeen(json.eventId);
               }
             } else {
-              lastHandledEventIdRef.current = json.eventId;
+              markEventIdSeen(json.eventId);
             }
           }
           return;
         }
 
         if (typeof json.seq === 'number') {
-          lastSeqRef.current = Math.max(lastSeqRef.current, json.seq);
+          if (json.seq < lastSeqRef.current) {
+            // Server store reset (e.g. server restart); re-sync cursor from 0
+            lastSeqRef.current = json.seq;
+          } else {
+            lastSeqRef.current = json.seq;
+          }
         }
 
         if (pending.length > 0) {
           for (const ev of pending) {
-            if (ev.eventId !== lastHandledEventIdRef.current) {
+            if (!hasSeenEventId(ev.eventId)) {
+              if (ev.command === 'show' && ev.data && ev.updatedAt) {
+                const totalMs = computeDurationMs(ev.data);
+                if (Date.now() - ev.updatedAt >= totalMs - 1000) {
+                  markEventIdSeen(ev.eventId);
+                  continue;
+                }
+              }
               handleIncomingEvent({
                 command: ev.command,
                 eventId: ev.eventId,
@@ -1290,13 +1373,17 @@ export default function HighlightOverlay({ previewData = null }) {
               });
             }
           }
-        } else if (json.eventId && json.eventId !== 'initial' && json.eventId !== lastHandledEventIdRef.current) {
-          handleIncomingEvent({
-            command: json.command,
-            eventId: json.eventId,
-            data: json.data,
-            overlayConfig: json.overlayConfig
-          });
+        } else if (json.eventId && json.eventId !== 'initial' && !hasSeenEventId(json.eventId)) {
+          if (json.command === 'show' && json.data && json.updatedAt && Date.now() - json.updatedAt >= computeDurationMs(json.data) - 1000) {
+            markEventIdSeen(json.eventId);
+          } else {
+            handleIncomingEvent({
+              command: json.command,
+              eventId: json.eventId,
+              data: json.data,
+              overlayConfig: json.overlayConfig
+            });
+          }
         }
       } catch (e) {}
     };
@@ -1354,10 +1441,22 @@ export default function HighlightOverlay({ previewData = null }) {
       }
     } catch (e) {}
 
-    // ESC key closes highlight locally
+    // ESC key clears active highlight + queue both locally and on server state
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
-        hideHighlight();
+        const localHideId = `hl_hide_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        hideHighlight(localHideId);
+        try {
+          if (bc) bc.postMessage({ command: 'hide', eventId: localHideId });
+          localStorage.setItem('multichat_active_highlight_event', JSON.stringify({ command: 'hide', eventId: localHideId, timestamp: Date.now() }));
+        } catch (err) {}
+        try {
+          fetch('/api/overlay/highlight', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ command: 'hide', eventId: localHideId })
+          }).catch(() => {});
+        } catch (err) {}
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -1377,7 +1476,7 @@ export default function HighlightOverlay({ previewData = null }) {
 
   const isYtMode = (config.overlayType || activeHighlight?.overlayType) === 'youtube-superchat';
 
-  if (isYtMode ? ytStack.length === 0 : (animatingState === 'hidden' || !activeHighlight)) {
+  if (!isYtMode && (animatingState === 'hidden' || !activeHighlight)) {
     return (
       <div 
         className="highlight-overlay-container empty"
@@ -1906,7 +2005,7 @@ export default function HighlightOverlay({ previewData = null }) {
                     key={idx} 
                     src={p.url} 
                     alt={p.name} 
-                    style={{ width: '48px', verticalAlign: 'middle', margin: '0 4px' }}
+                    style={{ display: 'inline-block', width: '48px', height: '48px', objectFit: 'contain', verticalAlign: 'middle', margin: '0 4px' }}
                   />
                 );
               }

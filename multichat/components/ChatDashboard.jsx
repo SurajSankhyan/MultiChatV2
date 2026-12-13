@@ -65,6 +65,13 @@ import { KickChatClient } from '../utils/kickChat';
 import { YoutubeChatClient, calculateYoutubeTop3Ranks } from '../utils/youtubeChat';
 import { ChatSimulator } from '../utils/simulator';
 import { parseAmountString, detectCurrencySymbol, getHighResAvatarUrl } from './HighlightOverlay';
+import {
+  parseExternalTipBotMessage,
+  findMappedViewerByAlias,
+  upsertTipUserMapping,
+  rollbackTipUserMapping,
+  refreshMappedProfileFromLiveChat
+} from '../utils/tipUserMap';
 import { convertDonationToTargetCurrency, initExchangeRates } from '../utils/currency';
 import { isTtsSpam, sanitizeTtsText, ttsManager, speakMessage } from '../utils/ttsEngine';
 
@@ -581,19 +588,20 @@ export default function ChatDashboard({
   // Close any open popup/modal/drawer when Escape is pressed
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        if (selectedChatter) {
-          // Let ChatterInsights handle its own 200ms close animation
-          return;
-        } else if (selectedThreadMsg) {
-          // Let ThreadModal handle its own close animation
-          return;
-        } else if (isSettingsOpen) {
-          // Let SettingsDrawer handle its own close animation
-          return;
-        } else if (showParticipants) {
-          handleCloseParticipants();
-        }
+      if (e.key !== 'Escape') return;
+      if (
+        selectedChatter ||
+        selectedThreadMsg ||
+        isSettingsOpen ||
+        document.querySelector(
+          '[role="dialog"], [aria-modal="true"], .custom-tip-modal-overlay, .avatar-modal-overlay, .message-context-menu, .context-menu-backdrop, .more-options-menu, .profile-card.popover-open'
+        )
+      ) {
+        // Higher-priority popup/modal/menu handles this Escape first
+        return;
+      }
+      if (showParticipants) {
+        handleCloseParticipants();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -648,6 +656,18 @@ export default function ChatDashboard({
   // Live Stream Chat Highlight Overlay State (Chat Overlay V5.2 Engine)
   const [activeHighlightId, setActiveHighlightId] = useState(null);
   const [heldSuper, setHeldSuper] = useState(null);
+  const [pendingTipUndo, setPendingTipUndo] = useState(null);
+  const pendingTipUndoRef = useRef(null);
+  pendingTipUndoRef.current = pendingTipUndo;
+
+  useEffect(() => {
+    if (!pendingTipUndo) return;
+    const msLeft = Math.max(0, pendingTipUndo.expiresAt - Date.now());
+    const timer = setTimeout(() => {
+      setPendingTipUndo(null);
+    }, msLeft);
+    return () => clearTimeout(timer);
+  }, [pendingTipUndo]);
 
   const broadcastChannelRef = useRef(null);
   const supabaseChannelRef = useRef(null);
@@ -813,18 +833,42 @@ export default function ChatDashboard({
     );
 
     if (isStreamService && !heldSuper && !overrideAmount) {
-      // First click on tip bot message: extract amount and message
+      // First click on tip bot message: parse cleanly before `Msg:` so numbers in message don't mix
       const text = msg.text || '';
-      const amountParsed = parseAmountString(text);
-      const curSymbol = detectCurrencySymbol(text);
-      let messagePart = '';
-      const msgMatch = text.match(/(?:Msg|Message)\s*:?\s*(.*)$/i) || text.match(/!+\s*Msg\s*:?\s*(.*)$/i);
-      if (msgMatch && msgMatch[1]) messagePart = msgMatch[1].trim();
+      const parsedTip = parseExternalTipBotMessage(text);
+      const amountParsed = parsedTip?.amountValue ?? parseAmountString(text.split(/(?:Msg|Message)\s*:/i)[0]);
+      const curSymbol = parsedTip?.currencySymbol || detectCurrencySymbol(text.split(/(?:Msg|Message)\s*:/i)[0]);
+      let messagePart = parsedTip?.messageText || '';
+      if (!messagePart) {
+        const msgMatch = text.match(/(?:Msg|Message)\s*:?\s*(.*)$/i) || text.match(/!+\s*Msg\s*:?\s*(.*)$/i);
+        if (msgMatch && msgMatch[1]) messagePart = msgMatch[1].trim();
+      }
+      const formattedDonation = parsedTip?.donationAmount || (amountParsed ? `${curSymbol}${amountParsed}` : null);
+      const donorName = parsedTip?.donorName || '';
+
+      // If this bot donor name was already mapped once, refresh live username/DP/badges & launch right away
+      const existingMapped = donorName ? findMappedViewerByAlias(donorName) : null;
+      if (existingMapped) {
+        const refreshed = refreshMappedProfileFromLiveChat(
+          existingMapped,
+          messagesRef.current || [],
+          GLOBAL_AVATAR_CACHE
+        );
+        if (refreshed?.syntheticViewerMsg && handleHighlightMessageRef.current) {
+          handleHighlightMessageRef.current(refreshed.syntheticViewerMsg, {
+            force: true,
+            overrideAmount: formattedDonation,
+            overrideMessage: messagePart || text
+          });
+          return;
+        }
+      }
 
       setHeldSuper({
-        amountValue: amountParsed ? Math.floor(amountParsed) : null,
-        donationAmount: amountParsed ? `${curSymbol}${Math.floor(amountParsed)}` : null,
+        amountValue: amountParsed ?? null,
+        donationAmount: formattedDonation,
         messageText: messagePart || null,
+        botDonorName: donorName || null,
         timestamp: Date.now()
       });
       return;
@@ -846,6 +890,21 @@ export default function ChatDashboard({
         finalText = heldSuper.messageText;
         finalParts = [{ type: 'text', content: finalText }];
       }
+
+      // Persist botDonorName -> clicked real viewer mapping & open 60s ESC mistake-undo window
+      if (heldSuper.botDonorName) {
+        const saveRes = upsertTipUserMapping(heldSuper.botDonorName, msg);
+        if (saveRes) {
+          setPendingTipUndo({
+            alias: heldSuper.botDonorName,
+            profileDisplayName: msg.displayName || msg.username || 'Viewer',
+            previousSnapshot: saveRes.previousSnapshot,
+            restoredHeldSuper: { ...heldSuper, timestamp: Date.now() },
+            expiresAt: Date.now() + 60_000,
+          });
+        }
+      }
+
       setHeldSuper(null);
     } else if (overrideAmount !== undefined) {
       const parsed = parseAmountString(String(overrideAmount));
@@ -1008,18 +1067,41 @@ export default function ChatDashboard({
     handleHideHighlight
   ]);
 
-  // Global ESC key to hide overlay
+  // Global ESC key: closes overlay + queue (and reverts any <60s newly-saved tip link back into remap mode)
+  const handleUndoPendingTipMapping = useCallback(() => {
+    const undoItem = pendingTipUndoRef.current;
+    handleHideHighlight();
+    if (undoItem && Date.now() <= undoItem.expiresAt) {
+      rollbackTipUserMapping(undoItem.previousSnapshot);
+      setHeldSuper(undoItem.restoredHeldSuper);
+      setPendingTipUndo(null);
+      return true;
+    }
+    return false;
+  }, [handleHideHighlight]);
+
   handleHighlightMessageRef.current = handleHighlightMessage;
 
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        handleHideHighlight();
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const hasOpenPopupOrModal = Boolean(
+        isSettingsOpen ||
+        selectedChatter ||
+        selectedThreadMsg ||
+        showParticipants ||
+        document.querySelector(
+          '[role="dialog"], [aria-modal="true"], .show-settings-modal, .custom-tip-modal-overlay, .avatar-modal-overlay, .chatter-modal-overlay, .thread-modal-overlay, .message-context-menu, .context-menu-backdrop, .more-options-menu, .profile-card.popover-open'
+        )
+      );
+      if (hasOpenPopupOrModal) {
+        return;
       }
+      handleUndoPendingTipMapping();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleHideHighlight]);
+  }, [handleUndoPendingTipMapping, isSettingsOpen, selectedChatter, selectedThreadMsg, showParticipants]);
   
   // Moderation state initialized from localStorage
   const [moderation, setModeration] = useState(() => {
@@ -1502,7 +1584,8 @@ export default function ChatDashboard({
             }
           }
 
-          // Auto-trigger live Super Chats, Gifts, Memberships & external tips in YouTube Superchat mode
+          // Auto-trigger live native Super Chats, Gifts & Memberships; ignore unmapped bots,
+          // while already-mapped tip bot donor names refresh username/DP & auto-launch immediately.
           if (
             cfg.highlightOverlayType === 'youtube-superchat' &&
             cfg.ytSuperchatAutoTrigger !== false &&
@@ -1514,48 +1597,45 @@ export default function ChatDashboard({
               (msg.rawTimestamp >= dashboardMountedAtRef.current - 5000 &&
                 Date.now() - msg.rawTimestamp < 30000);
 
+            const isBotSender = Boolean(msg.isBot) || isBotMessage(msg);
+
             if (isRecentLive && !autoHighlightedIdsRef.current.has(msgId)) {
-              const isNativeDonation =
-                msg.eventType === 'donation' || msg.isSuperChat || Boolean(msg.eventDetails?.amount);
-              const isNativeMember =
-                msg.eventType === 'subscription' || msg.eventType === 'membership';
-              const isNativeGift =
-                msg.eventType === 'gift' ||
-                msg.isGift ||
-                Boolean(msg.giftDetails) ||
-                msg.eventDetails?.subType === 'gift_purchase' ||
-                msg.eventDetails?.subType === 'gift_redemption';
+              if (isBotSender) {
+                const parsedTip = parseExternalTipBotMessage(typeof msg.text === 'string' ? msg.text : String(msg.text || ''));
+                const mappedProfile = parsedTip?.donorName ? findMappedViewerByAlias(parsedTip.donorName) : null;
+                if (mappedProfile) {
+                  const refreshed = refreshMappedProfileFromLiveChat(
+                    mappedProfile,
+                    messagesRef.current || [],
+                    GLOBAL_AVATAR_CACHE
+                  );
+                  if (refreshed?.syntheticViewerMsg) {
+                    autoHighlightedIdsRef.current.add(msgId);
+                    if (autoHighlightedIdsRef.current.size > 500) autoHighlightedIdsRef.current.clear();
+                    handleHighlightMessageRef.current(refreshed.syntheticViewerMsg, {
+                      force: true,
+                      autoTriggered: true,
+                      overrideAmount: parsedTip.donationAmount,
+                      overrideMessage: parsedTip.messageText || parsedTip.headerPart
+                    });
+                  }
+                }
+              } else {
+                const isNativeDonation =
+                  msg.eventType === 'donation' || msg.isSuperChat || Boolean(msg.eventDetails?.amount);
+                const isNativeMember =
+                  msg.eventType === 'subscription' || msg.eventType === 'membership';
+                const isNativeGift =
+                  msg.eventType === 'gift' ||
+                  msg.isGift ||
+                  Boolean(msg.giftDetails) ||
+                  msg.eventDetails?.subType === 'gift_purchase' ||
+                  msg.eventDetails?.subType === 'gift_redemption';
 
-              const rawText = typeof msg.text === 'string' ? msg.text : String(msg.text || '');
-              const botLower = (msg.username || '').toLowerCase();
-              const isExternalTipBot =
-                isBotMessage(msg) &&
-                (botLower.includes('streamelements') ||
-                  botLower.includes('streamlabs') ||
-                  botLower.includes('nightbot') ||
-                  botLower.includes('fossabot')) &&
-                (/\b(tip|tipped|donated|upi|superchat|gifted)\b/i.test(rawText) ||
-                  (parseAmountString(rawText) || 0) > 0);
-
-              if (isNativeDonation || isNativeMember || isNativeGift) {
-                autoHighlightedIdsRef.current.add(msgId);
-                if (autoHighlightedIdsRef.current.size > 500) autoHighlightedIdsRef.current.clear();
-                handleHighlightMessageRef.current(msg, { force: true, autoTriggered: true });
-              } else if (isExternalTipBot) {
-                const amtParsed = parseAmountString(rawText);
-                const sym = detectCurrencySymbol(rawText);
-                const donorMatch = rawText.match(/^([A-Za-z0-9_.\- ]{2,28}?)\s+(?:tipped|just\s+tipped|donated|sent|gave)\b/i);
-                const msgMatch = rawText.match(/(?:Msg|Message)\s*:?\s*(.*)$/i) || rawText.match(/!+\s*Msg\s*:?\s*(.*)$/i);
-                if (amtParsed && amtParsed > 0) {
+                if (isNativeDonation || isNativeMember || isNativeGift) {
                   autoHighlightedIdsRef.current.add(msgId);
                   if (autoHighlightedIdsRef.current.size > 500) autoHighlightedIdsRef.current.clear();
-                  handleHighlightMessageRef.current(msg, {
-                    force: true,
-                    autoTriggered: true,
-                    overrideAmount: `${sym}${Math.floor(amtParsed)}`,
-                    overrideAuthor: donorMatch?.[1]?.trim() || msg.displayName || msg.username,
-                    overrideMessage: msgMatch?.[1]?.trim() || rawText
-                  });
+                  handleHighlightMessageRef.current(msg, { force: true, autoTriggered: true });
                 }
               }
             }
@@ -4494,7 +4574,8 @@ export default function ChatDashboard({
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <span style={{ fontSize: '15px' }}>💸</span>
                 <span>
-                  Tip <strong>{heldSuper.donationAmount || `₹${heldSuper.amountValue}`}</strong> selected! Click any viewer in chat to feature them with this tip on stream.
+                  Tip <strong>{heldSuper.donationAmount || `₹${heldSuper.amountValue}`}</strong>
+                  {heldSuper.botDonorName ? <> from <strong>&ldquo;{heldSuper.botDonorName}&rdquo;</strong></> : null} selected! Click any viewer in chat to {heldSuper.botDonorName ? 'link & feature them' : 'feature them with this tip'} on stream.
                 </span>
               </div>
               <button 
@@ -4505,6 +4586,50 @@ export default function ChatDashboard({
               >
                 <X size={14} />
               </button>
+            </div>
+          )}
+
+          {!heldSuper && pendingTipUndo && (
+            <div
+              className="held-tip-banner"
+              style={{
+                background: 'rgba(13, 13, 13, 0.94)',
+                borderColor: 'rgba(255, 255, 255, 0.16)',
+                color: '#e4e4e7'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '14px' }}>🔗</span>
+                <span>
+                  Saved <strong>&ldquo;{pendingTipUndo.alias}&rdquo;</strong> → <strong>{pendingTipUndo.profileDisplayName}</strong>. Wrong user? Press <kbd style={{ background: '#27272a', padding: '1px 5px', borderRadius: '4px', color: '#fff', fontSize: '11px' }}>ESC</kbd> within 1 min to remap.
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <button
+                  type="button"
+                  onClick={handleUndoPendingTipMapping}
+                  style={{
+                    background: '#ffffff',
+                    color: '#000000',
+                    border: 'none',
+                    borderRadius: '6px',
+                    padding: '4px 10px',
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Undo &amp; Remap
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingTipUndo(null)}
+                  style={{ background: 'none', border: 'none', color: '#a1a1aa', cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '2px 6px', borderRadius: '4px' }}
+                  title="Confirm mapping"
+                >
+                  <X size={14} />
+                </button>
+              </div>
             </div>
           )}
 
