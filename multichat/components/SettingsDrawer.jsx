@@ -2297,7 +2297,7 @@ export default function SettingsDrawer({
                           </label>
                           
                           <button className="delete-btn" onClick={() => removeChannel(ch.id)} style={{ padding: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'transparent', border: 'none', borderRadius: 0, cursor: 'pointer', transition: 'transform 0.16s ease, opacity 0.16s ease' }}>
-                            <TrashV1Icon size={16} />
+                            <TrashV1Icon size={21} />
                           </button>
                         </div>
                       </div>
