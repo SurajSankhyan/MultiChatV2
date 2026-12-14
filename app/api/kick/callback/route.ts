@@ -1,11 +1,8 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { createClient } from '@supabase/supabase-js';
+import { createClient as createAppServerClient, createAuthClient } from '@/utils/supabase/server';
+import { asSupabase as serviceFallbackSupabase } from '@/lib/supabase';
 import crypto from 'crypto';
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://bwwdzkhtnaepamsfivds.supabase.co';
-const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
-const supabase = createClient(supabaseUrl, supabaseKey);
 
 function emailToUuid(email: string): string {
   const hash = crypto.createHash('md5').update(email.toLowerCase().trim()).digest('hex');
@@ -157,16 +154,23 @@ export async function GET(request: Request) {
 
     let matchedUserId = stateUserId || '';
     let targetUserEmail = stateUserEmail || '';
-    const targetEmailClean = targetUserEmail ? targetUserEmail.trim().toLowerCase() : '';
+    const supabase = process.env.SUPABASE_SERVICE_ROLE_KEY
+      ? serviceFallbackSupabase
+      : await createAppServerClient();
+    const authClient = await createAuthClient();
+    const { data: { user: authUser } } = await authClient.auth.getUser().catch(() => ({ data: { user: null } }));
+
+    if (!matchedUserId && authUser?.id) matchedUserId = authUser.id;
+    const targetEmailClean = (authUser?.email || targetUserEmail || '').trim().toLowerCase();
 
     if (!matchedUserId && targetEmailClean) {
       matchedUserId = emailToUuid(targetEmailClean);
     }
 
-    console.log(`[Kick OAuth Callback] Connected Kick account @${kickUsername} (access: ${accessToken.slice(0, 10)}..., refresh: ${refreshToken.slice(0, 10)}...) for ${targetEmailClean}. Saving to Supabase Kick table...`);
+    console.log(`[Kick OAuth Callback] Connected Kick account @${kickUsername} (access: ${accessToken.slice(0, 10)}..., refresh: ${refreshToken.slice(0, 10)}...) for ${targetEmailClean}. Saving to MultiChat Supabase Kick table...`);
 
-    // Save to Supabase Kick table with onConflict email
-    if (targetEmailClean) {
+    // Save to MultiChat Supabase public."Kick" table with onConflict id
+    if (matchedUserId || targetEmailClean) {
       try {
         const kickPayload: any = {
           id: matchedUserId,
@@ -181,11 +185,10 @@ export async function GET(request: Request) {
           updated_at: new Date().toISOString()
         };
 
-        const { error: upsertErr } = await supabase.from('Kick').upsert(kickPayload, { onConflict: 'email' });
+        const { error: upsertErr } = await supabase.from('Kick').upsert(kickPayload, { onConflict: 'id' });
         if (upsertErr) {
-          console.warn('[Kick OAuth Callback] Upsert with ID note:', upsertErr.message);
-          delete kickPayload.id;
-          await supabase.from('Kick').upsert(kickPayload, { onConflict: 'email' });
+          console.warn('[Kick OAuth Callback] Upsert note:', upsertErr.message);
+          await supabase.from('Kick').upsert(kickPayload, { onConflict: 'username' });
         } else {
           console.log(`[Kick OAuth Callback] Successfully upserted Kick row for ${targetEmailClean} with refresh token!`);
         }

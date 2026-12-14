@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, Suspense, useRef, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { createClient } from '@/utils/supabase/client';
+import { createAuthClient, getMultiChatAccessToken, signOutAll } from '@/utils/supabase/client';
 import {
   ArrowRight,
   Loader2,
@@ -145,15 +145,18 @@ export interface UnifiedAuthProps {
 
 const isUserRegistrationComplete = (
   user: { user_metadata?: Record<string, any> } | null | undefined,
-  existingUser: { username?: string | null } | null | undefined
+  existingUser: { username?: string | null; country?: string | null } | null | undefined
 ) => {
   const hasMetadataUsername = Boolean(
     user?.user_metadata?.username && String(user.user_metadata.username).trim()
   );
-  const hasDbUsername = Boolean(
-    existingUser?.username && String(existingUser.username).trim()
+  const hasDbProfile = Boolean(
+    existingUser?.username &&
+      String(existingUser.username).trim() &&
+      existingUser?.country &&
+      String(existingUser.country).trim()
   );
-  return hasMetadataUsername || hasDbUsername;
+  return hasMetadataUsername || hasDbProfile;
 };
 
 const ROBOT_SCENE_URL = 'https://prod.spline.design/PyzDhpQ9E5f1E3MT/scene.splinecode';
@@ -204,7 +207,7 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
   const [countrySearch, setCountrySearch] = useState('');
   const countryDropdownRef = useRef<HTMLDivElement>(null);
 
-  const supabase = useMemo(() => createClient(), []);
+  const supabase = useMemo(() => createAuthClient(), []);
 
   const getCleanOrigin = () => {
     if (typeof window === 'undefined') return '';
@@ -242,7 +245,7 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
       console.error('Error cancelling incomplete signup:', err);
     }
     try {
-      await supabase.auth.signOut();
+      await signOutAll();
     } catch {}
     window.location.replace(target);
   };
@@ -300,7 +303,7 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
 
         if (!user || !user.email || user.email.toLowerCase() !== prefillEmail.toLowerCase()) {
           await fetch('/api/auth/cancel-incomplete', { method: 'POST' }).catch(() => {});
-          await supabase.auth.signOut().catch(() => {});
+          await signOutAll().catch(() => {});
           window.location.href = '/login';
           return;
         }
@@ -309,11 +312,12 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
 
         const { data: existingUser } = await supabase
           .from('users')
-          .select('username')
+          .select('username, country')
           .eq('id', user.id)
           .maybeSingle();
 
         if (isUserRegistrationComplete(user, existingUser)) {
+          await getMultiChatAccessToken();
           const {
             data: { session },
           } = await supabase.auth.getSession();
@@ -337,7 +341,7 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
         if (user) {
           const { data: existingUser } = await supabase
             .from('users')
-            .select('username')
+            .select('username, country')
             .eq('id', user.id)
             .maybeSingle();
 
@@ -346,8 +350,9 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
             try {
               await supabase.rpc('delete_current_user');
             } catch {}
-            await supabase.auth.signOut().catch(() => {});
+            await signOutAll().catch(() => {});
           } else {
+            await getMultiChatAccessToken();
             const uname = existingUser?.username || user.user_metadata?.username || user.email?.split('@')[0] || 'Streamer';
             navigateWithSession(redirectUrl || '/dashboard', uname, session);
           }
@@ -493,6 +498,7 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
       return;
     }
 
+    await getMultiChatAccessToken();
     const {
       data: { session },
     } = await supabase.auth.getSession();
@@ -598,6 +604,7 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
 
     isSignupCompletedRef.current = true;
     setIsRedirecting(true);
+    await getMultiChatAccessToken();
     navigateWithSession(redirectUrl || '/dashboard', trimmedUsername, session);
   };
 

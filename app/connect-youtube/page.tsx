@@ -24,7 +24,7 @@ import {
   Unlink,
   X,
 } from 'lucide-react';
-import { multichatSupabase as supabase } from '@/lib/supabase';
+import { createAuthClient, createClient as createAppClient } from '@/utils/supabase/client';
 import { PortalModal } from '@/components/ui/PortalModal';
 import { PortalToast } from '@/components/ui/PortalToast';
 import { LandingNav } from '@/components/layout/LandingNav';
@@ -59,9 +59,8 @@ export default function ConnectYoutubePage() {
   useEffect(() => {
     const fetchUserEmail = async () => {
       try {
-        const { createClient } = await import('@/utils/supabase/client');
-        const client = createClient();
-        const { data: { session } } = await client.auth.getSession();
+      const authSupabase = createAuthClient();
+      const { data: { session } } = await authSupabase.auth.getSession();
         if (session?.user?.email) {
           setUserEmail(session.user.email);
           return;
@@ -86,7 +85,7 @@ export default function ConnectYoutubePage() {
   const confirmUnlinkChannel = async () => {
     setIsUnlinkModalOpen(false);
     try {
-      await supabase
+      await createAuthClient()
         .from('Youtube')
         .update({
           channel_id: null,
@@ -133,7 +132,8 @@ export default function ConnectYoutubePage() {
       const code = generateCodeString();
       const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
 
-      const { data, error } = await supabase
+      const authSupabase = createAuthClient();
+      const { data, error } = await authSupabase
         .from('Youtube')
         .update({
           pairing_code: code,
@@ -143,7 +143,7 @@ export default function ConnectYoutubePage() {
         .select();
 
       if (!error && (!data || data.length === 0)) {
-        await supabase
+        await authSupabase
           .from('Youtube')
           .insert({
             email: userEmail,
@@ -174,7 +174,7 @@ export default function ConnectYoutubePage() {
           setIsTimerRunning(false);
 
           if (userEmail) {
-            supabase
+            createAuthClient()
               .from('Youtube')
               .update({
                 pairing_code: null,
@@ -182,7 +182,7 @@ export default function ConnectYoutubePage() {
               })
               .eq('email', userEmail)
               .then(() => {
-                console.log('Expired pairing code nullified in Supabase');
+                console.log('Expired pairing code nullified in Central Auth');
               });
           }
 
@@ -203,7 +203,7 @@ export default function ConnectYoutubePage() {
 
     const checkConnectionStatus = async () => {
       try {
-        const { data } = await supabase
+        const { data } = await createAppClient()
           .from('Youtube')
           .select('channel_id, custom_handle, channel_name, avatar_url, subscribers, total_views, youtube_cookie, youtube_refresh_token, pairing_code, code_expires_at')
           .eq('email', userEmail)

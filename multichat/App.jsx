@@ -266,10 +266,10 @@ export default function App({ logout }) {
 
     const loadUserSession = async () => {
       try {
-        const { createClient } = await import('@/utils/supabase/client');
-        const { multichatSupabase } = await import('@/lib/supabase');
-        const supabase = createClient();
-        const { data: { session } } = await supabase.auth.getSession();
+        const { createAuthClient, createClient: createAppClient } = await import('@/utils/supabase/client');
+        const authSupabase = createAuthClient();
+        const appSupabase = createAppClient();
+        const { data: { session } } = await authSupabase.auth.getSession();
         
         let currentUser = { username: 'Streamer', avatar: 'S' };
         const storedUser = localStorage.getItem('prochat_user');
@@ -291,56 +291,69 @@ export default function App({ logout }) {
         if (session?.user) {
           let dbUsername = '';
           let dbAvatarUrl = '';
+          let dbCountry = '';
+          let dbIsBanned = false;
 
-          // 1. Fetch custom username from central 'users' table
+          // 1. Fetch custom username, country, avatar & ban state from synced MultiChat 'users_data' table
           try {
-            const { data: userData } = await supabase
-              .from('users')
-              .select('username')
+            const { data: appUserData } = await appSupabase
+              .from('users_data')
+              .select('name, country, avatar_url, is_banned')
               .eq('id', session.user.id)
               .maybeSingle();
-            if (userData?.username) {
-              dbUsername = userData.username;
+            if (appUserData?.name) {
+              dbUsername = appUserData.name;
+            }
+            if (appUserData?.country) {
+              dbCountry = appUserData.country;
+            }
+            if (appUserData?.avatar_url) {
+              dbAvatarUrl = appUserData.avatar_url;
+            }
+            if (typeof appUserData?.is_banned === 'boolean') {
+              dbIsBanned = appUserData.is_banned;
             }
           } catch (e) {
-            console.warn('Error fetching from users table:', e);
+            console.warn('Error fetching from users_data table:', e);
           }
 
-          // 2. Fetch creator profile from central 'profiles' table
-          try {
-            const { data: profileData } = await supabase
-              .from('profiles')
-              .select('avatar_url, channel_name')
-              .eq('id', session.user.id)
-              .maybeSingle();
-            if (profileData?.avatar_url) {
-              dbAvatarUrl = profileData.avatar_url;
+          if (!dbUsername || !dbCountry) {
+            try {
+              const { data: userData } = await authSupabase
+                .from('users')
+                .select('username, country, avatar_url')
+                .eq('id', session.user.id)
+                .maybeSingle();
+              if (!dbUsername && userData?.username) {
+                dbUsername = userData.username;
+              }
+              if (!dbCountry && userData?.country) {
+                dbCountry = userData.country;
+              }
+              if (!dbAvatarUrl && userData?.avatar_url) {
+                dbAvatarUrl = userData.avatar_url;
+              }
+            } catch (e) {
+              console.warn('Error fetching from Central Auth users table:', e);
             }
-            if (!dbUsername && profileData?.channel_name) {
-              dbUsername = profileData.channel_name;
-            }
-          } catch (e) {
-            console.warn('Error fetching from central profiles table:', e);
           }
 
-          // 3. MultiChat DB Verification: Check user ID & email against https://ashezgjtjmtdchkrcuyx.supabase.co (Youtube table)
+          // 2. MultiChat DB Verification: Check user ID & email against https://ashezgjtjmtdchkrcuyx.supabase.co (Youtube table)
           let ytConnectedAccount = null;
           try {
-            const { asSupabase, hwSupabase } = await import('@/lib/supabase');
-
-            // 3a. Check 'Youtube' table in asSupabase
+            // Check synced 'Youtube' table on App DB (read-only)
             if (session.user.id || session.user.email) {
               let ytRows = null;
 
               if (session.user.email) {
                 try {
-                  const res = await asSupabase.from('Youtube').select('*').eq('email', session.user.email);
+                  const res = await appSupabase.from('Youtube').select('*').eq('email', session.user.email);
                   if (res.data && res.data.length > 0) ytRows = res.data;
                 } catch (e) {}
               }
               if ((!ytRows || ytRows.length === 0) && session.user.id) {
                 try {
-                  const res = await asSupabase.from('Youtube').select('*').eq('id', session.user.id);
+                  const res = await appSupabase.from('Youtube').select('*').eq('id', session.user.id);
                   if (res.data && res.data.length > 0) ytRows = res.data;
                 } catch (e) {}
               }
@@ -365,46 +378,6 @@ export default function App({ logout }) {
                     refresh_token: ytData.youtube_cookie || ytData.youtube_refresh_token || ytData.refresh_token || ''
                   };
                 }
-
-                // Clean up any incomplete duplicate rows for this email
-                if (session.user.email && ytData?.id) {
-                  try {
-                    asSupabase
-                      .from('Youtube')
-                      .delete()
-                      .eq('email', session.user.email)
-                      .neq('id', ytData.id)
-                      .or('channel_id.eq.EMPTY,channel_name.eq.@user')
-                      .then(() => {});
-                  } catch (e) {}
-                }
-              }
-            }
-
-            // 3b. Fallback check on 'profiles' if needed
-            if (!ytConnectedAccount && (session.user.id || session.user.email)) {
-              let profData = null;
-              if (session.user.email) {
-                try {
-                  const res = await hwSupabase.from('profiles').select('*').eq('email', session.user.email).limit(1).maybeSingle();
-                  if (res.data) profData = res.data;
-                } catch (e) {}
-              }
-              if (!profData && session.user.id) {
-                try {
-                  const res = await hwSupabase.from('profiles').select('*').eq('id', session.user.id).limit(1).maybeSingle();
-                  if (res.data) profData = res.data;
-                } catch (e) {}
-              }
-
-              if (profData && (profData.custom_handle || profData.channel_id || profData.channel_name)) {
-                ytConnectedAccount = {
-                  channel_id: profData.channel_id,
-                  custom_handle: profData.custom_handle,
-                  channel_name: profData.channel_name,
-                  avatar_url: profData.avatar_url,
-                  refresh_token: profData.youtube_cookie || profData.youtube_refresh_token || profData.refresh_token || ''
-                };
               }
             }
           } catch (mcErr) {
@@ -468,9 +441,9 @@ export default function App({ logout }) {
             });
           }
 
-          // 5. Fetch Kick connected account for this user from central Supabase Kick table
+          let activeKickRow = null;
+          // 5. Fetch Kick connected account for this user from MultiChat App DB Kick table
           try {
-            const { asSupabase } = await import('@/lib/supabase');
             let foundKick = false;
 
             const isExplicitlyDisconnected = typeof window !== 'undefined' && localStorage.getItem('prochat_kick_disconnected') === 'true';
@@ -479,13 +452,13 @@ export default function App({ logout }) {
               let kickRows = null;
               if (session.user.email) {
                 try {
-                  const res = await asSupabase.from('Kick').select('*').eq('email', session.user.email);
+                  const res = await appSupabase.from('Kick').select('*').eq('email', session.user.email);
                   if (res.data && res.data.length > 0) kickRows = res.data;
                 } catch (e) {}
               }
               if ((!kickRows || kickRows.length === 0) && session.user.id) {
                 try {
-                  const res = await asSupabase.from('Kick').select('*').eq('id', session.user.id);
+                  const res = await appSupabase.from('Kick').select('*').eq('id', session.user.id);
                   if (res.data && res.data.length > 0) kickRows = res.data;
                 } catch (e) {}
               }
@@ -493,6 +466,7 @@ export default function App({ logout }) {
               if (Array.isArray(kickRows) && kickRows.length > 0) {
                 const kickData = kickRows.find(k => k.username && k.is_connected !== false);
                 if (kickData && kickData.username && kickData.is_connected !== false) {
+                  activeKickRow = kickData;
                   foundKick = true;
                   const cleanKick = kickData.username.toLowerCase().replace(/^@+/, '').trim();
                   if (kickData.kick_access_token) {
@@ -559,20 +533,8 @@ export default function App({ logout }) {
                   updated_at: new Date().toISOString()
                 };
 
-                if (userIdVal && userEmailVal) {
-                  asSupabase.from('users').upsert({
-                    id: userIdVal,
-                    email: userEmailVal,
-                    username: userEmailVal.split('@')[0],
-                    updated_at: new Date().toISOString()
-                  }, { onConflict: 'id' }).then(() => {
-                    asSupabase.from('Kick').upsert(payload, { onConflict: 'id' })
-                      .then(({ error }) => {
-                        if (error) console.warn('[App] Kick table sync note:', error.message);
-                      });
-                  });
-                } else {
-                  asSupabase.from('Kick').upsert(payload, { onConflict: userIdVal ? 'id' : 'email' })
+                if (userIdVal) {
+                  appSupabase.from('Kick').upsert(payload, { onConflict: 'id' })
                     .then(({ error }) => {
                       if (error) console.warn('[App] Kick table sync note:', error.message);
                     });
@@ -585,6 +547,38 @@ export default function App({ logout }) {
             }
           } catch (kErr) {
             console.warn('Error checking Kick account in Supabase:', kErr);
+          }
+
+          // 6. Record/refresh active Multi Chat user in public.users & load cloud Upi Mapping rows
+          try {
+            const nowIso = new Date().toISOString();
+            const multiChatUserPayload = {
+              id: session.user.id,
+              email: session.user.email || '',
+              name: dbUsername || username,
+              country: dbCountry || session.user.user_metadata?.country || null,
+              avatar_url: avatarUrl || null,
+              channel_id: ytConnectedAccount?.channel_id || null,
+              channel_name: ytConnectedAccount?.channel_name || null,
+              custom_handle: ytConnectedAccount?.custom_handle || null,
+              kick_username: activeKickRow?.username || null,
+              kick_channel_id: activeKickRow?.channel_id || null,
+              kick_chatroom_id: activeKickRow?.chatroom_id || null,
+              kick_connected: Boolean(activeKickRow && activeKickRow.is_connected !== false),
+              is_banned: dbIsBanned,
+              last_login_at: nowIso,
+              updated_at: nowIso
+            };
+            await appSupabase.from('users').upsert(multiChatUserPayload, { onConflict: 'id' });
+          } catch (uSyncErr) {
+            console.warn('Error syncing MultiChat public.users row:', uSyncErr);
+          }
+
+          try {
+            const { loadTipUserMappingsFromCloud } = await import('./utils/tipUserMap');
+            await loadTipUserMappingsFromCloud(session.user.id);
+          } catch (mSyncErr) {
+            console.warn('Error loading Upi Mapping rows from cloud:', mSyncErr);
           }
         } else {
           setUser(currentUser);
@@ -659,17 +653,19 @@ export default function App({ logout }) {
             return updated;
           });
 
-          // Perform client-side sync to Supabase public.Kick table with authenticated user session
-          import('@/lib/supabase').then(({ asSupabase }) => {
-            asSupabase.auth.getSession().then(async ({ data: { session } }) => {
+          // Perform client-side sync to MultiChat Supabase public.Kick table with authenticated user session
+          import('@/utils/supabase/client').then(({ createAuthClient, createClient: createAppClient }) => {
+            const authClient = createAuthClient();
+            const appClient = createAppClient();
+            authClient.auth.getSession().then(async ({ data: { session } }) => {
               const urlEmail = searchParams.get('email') || hashParams.get('email');
               const urlUserId = searchParams.get('user_id') || hashParams.get('user_id');
 
               let localUser = {};
               try { localUser = JSON.parse(localStorage.getItem('prochat_user') || '{}'); } catch(e) {}
 
-              const uId = urlUserId || session?.user?.id || localUser.id || '';
-              const uEmail = (urlEmail || session?.user?.email || localUser.email || '').toLowerCase().trim();
+              const uId = session?.user?.id || urlUserId || localUser.id || '';
+              const uEmail = (session?.user?.email || urlEmail || localUser.email || '').toLowerCase().trim();
 
               if (uId || uEmail) {
                 let resolvedAvatar = kickAvatar || '';
@@ -699,50 +695,10 @@ export default function App({ logout }) {
                   })
                 }).catch(() => {});
 
-                // 1.5. Check if another email is using uId in Kick table, re-assign old email row
+                // 2. Sync direct row in MultiChat App DB public."Kick" (onConflict id)
                 if (uId && uEmail) {
-                  try {
-                    const { data: mismatchRow } = await asSupabase
-                      .from('Kick')
-                      .select('*')
-                      .eq('id', uId)
-                      .neq('email', uEmail)
-                      .maybeSingle();
-
-                    if (mismatchRow && mismatchRow.email) {
-                      const oldEmail = mismatchRow.email.toLowerCase().trim();
-                      const newOldId = uId.slice(0, 31) + (uId.slice(-1) === '1' ? '2' : '1');
-
-                      try {
-                        await asSupabase.from('users').upsert({
-                          id: newOldId,
-                          email: oldEmail,
-                          username: oldEmail.split('@')[0],
-                          updated_at: new Date().toISOString()
-                        }, { onConflict: 'id' });
-                      } catch (e) {}
-
-                      try {
-                        await asSupabase.from('Kick').update({ id: newOldId }).eq('email', oldEmail);
-                      } catch (e) {}
-                    }
-                  } catch (e) {}
-                }
-
-                // 2. Ensure user row exists in public.users to satisfy Foreign Key constraints
-                if (uId && uEmail) {
-                  try {
-                    await asSupabase.from('users').upsert({
-                      id: uId,
-                      email: uEmail,
-                      username: uEmail.split('@')[0],
-                      updated_at: new Date().toISOString()
-                    }, { onConflict: 'id' });
-                  } catch (uErr) {}
-                }
-
-                if (uEmail) {
                   const payload = {
+                    id: uId,
                     username: kickUser,
                     channel_id: cleanKick,
                     chatroom_id: cleanKick,
@@ -753,14 +709,19 @@ export default function App({ logout }) {
                     updated_at: new Date().toISOString()
                   };
                   if (kickRefreshToken) payload.kick_refresh_token = kickRefreshToken;
-                  if (uId) payload.id = uId;
 
-                  console.log('[App] Upserting Kick table row strictly for email', uEmail);
-                  const { error: upsertErr } = await asSupabase.from('Kick').upsert(payload, { onConflict: 'email' });
+                  console.log('[App] Upserting Kick table row for', uEmail);
+                  const { error: upsertErr } = await appClient.from('Kick').upsert(payload, { onConflict: 'id' });
                   if (upsertErr) {
-                    console.warn('[App] Kick upsert with ID note:', upsertErr.message);
-                    delete payload.id;
-                    await asSupabase.from('Kick').upsert(payload, { onConflict: 'email' });
+                    console.warn('[App] Kick upsert note:', upsertErr.message);
+                  } else {
+                    await appClient.from('users').update({
+                      kick_username: kickUser,
+                      kick_channel_id: cleanKick,
+                      kick_chatroom_id: cleanKick,
+                      kick_connected: true,
+                      updated_at: new Date().toISOString()
+                    }).eq('id', uId);
                   }
                 }
               }

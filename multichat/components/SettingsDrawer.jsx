@@ -7,7 +7,9 @@ import {
   addAliasToProfile,
   removeAliasFromProfile,
   deleteTipUserMapping,
-  clearAllTipUserMappings
+  clearAllTipUserMappings,
+  parseViewerChannelUrlInput,
+  createManualTipMapping
 } from '../utils/tipUserMap';
 import { AnimatePresence, motion } from 'framer-motion';
 import PlatformLogo from './PlatformLogo';
@@ -23,7 +25,8 @@ import {
   OverlayV2Icon,
   CrownIcon,
   UserIcon,
-  WritingIcon
+  WritingIcon,
+  TrashCustomIcon
 } from './CustomIcons';
 
 const getFilledRangeStyle = (value, min, max, extra = {}) => {
@@ -36,6 +39,78 @@ const getFilledRangeStyle = (value, min, max, extra = {}) => {
       : 0;
   return { ...extra, '--range-progress': `${pct}%` };
 };
+
+function SensitiveObsUrlField({ url, revealed, onToggle, label }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: 11.5, fontWeight: 600, color: '#a1a1aa' }}>
+          OBS Browser Source URL
+        </span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 600, color: '#fbbf24' }}>
+          <ShieldAlert size={13} style={{ flexShrink: 0 }} />
+          <span>Do Not Share with Others</span>
+        </span>
+      </div>
+      <div
+        className="obs-url-box"
+        style={{
+          background: '#000000',
+          padding: '9px 12px',
+          borderRadius: '8px',
+          border: '1px solid rgba(255, 255, 255, 0.12)',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '10px',
+        }}
+      >
+        <span
+          style={{
+            flex: 1,
+            minWidth: 0,
+            fontFamily: 'monospace',
+            fontSize: 12.5,
+            wordBreak: 'break-all',
+            color: '#e4e4e7',
+            filter: revealed ? 'none' : 'blur(6px)',
+            userSelect: revealed ? 'text' : 'none',
+            transition: 'filter 0.2s ease',
+          }}
+        >
+          {url}
+        </span>
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-label={revealed ? `Hide ${label}` : `Reveal ${label}`}
+          title={revealed ? 'Hide URL' : 'Unhide URL'}
+          style={{
+            flexShrink: 0,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '4px',
+            background: 'transparent',
+            border: 'none',
+            cursor: 'pointer',
+            opacity: 0.78,
+            transition: 'opacity 0.15s ease, transform 0.15s ease',
+          }}
+          onMouseEnter={(e) => { e.currentTarget.style.opacity = '1'; }}
+          onMouseLeave={(e) => { e.currentTarget.style.opacity = '0.78'; }}
+        >
+          <img
+            src={revealed ? '/eye-off.svg' : '/eye.svg'}
+            alt={revealed ? 'Hide' : 'Unhide'}
+            width={18}
+            height={18}
+            style={{ width: '18px', height: '18px', objectFit: 'contain', display: 'block' }}
+          />
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function SuggestiveInput({
   suggestions = [],
@@ -332,8 +407,10 @@ export default function SettingsDrawer({
   const [activeTab, setActiveTab] = useState(initialTab);
   const [appearanceSubtab, setAppearanceSubtab] = useState('display');
   const [prefSubtab, setPrefSubtab] = useState('metadata');
-  const [overlaySubtab, setOverlaySubtab] = useState('highlight');
+  const [overlaySubtab, setOverlaySubtab] = useState('type');
   const [copied, setCopied] = useState(false);
+  const [showHighlightUrl, setShowHighlightUrl] = useState(false);
+  const [showRollingUrl, setShowRollingUrl] = useState(false);
   const [youtubeConnected, setYoutubeConnected] = useState(false);
   const [isPairingModalOpen, setIsPairingModalOpen] = useState(false);
   const [innertubeConnected, setInnertubeConnected] = useState(false);
@@ -343,6 +420,50 @@ export default function SettingsDrawer({
   const [tipMappings, setTipMappings] = useState([]);
   const [tipMapSearch, setTipMapSearch] = useState('');
   const [aliasDrafts, setAliasDrafts] = useState({});
+  const [manualBotName, setManualBotName] = useState('');
+  const [manualChannelUrl, setManualChannelUrl] = useState('');
+  const [manualMapLoading, setManualMapLoading] = useState(false);
+  const [manualMapError, setManualMapError] = useState('');
+
+  const handleAddManualMapping = async (e) => {
+    e.preventDefault();
+    const botAlias = manualBotName.trim();
+    const rawUrl = manualChannelUrl.trim();
+    if (!botAlias) {
+      setManualMapError('Enter the donor name shown in the bot message (e.g. Jethiya).');
+      return;
+    }
+    const localParsed = parseViewerChannelUrlInput(rawUrl);
+    if (!localParsed) {
+      setManualMapError('Enter a valid YouTube, Kick, or Twitch channel URL.');
+      return;
+    }
+
+    setManualMapError('');
+    setManualMapLoading(true);
+    let resolvedProfile = localParsed;
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(`/api/channel/resolve?url=${encodeURIComponent(rawUrl)}`, {
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.success && json.platform) {
+          resolvedProfile = json;
+        }
+      }
+    } catch {
+      // Offline / fast fallback already handled by localParsed
+    } finally {
+      createManualTipMapping(botAlias, resolvedProfile);
+      setManualBotName('');
+      setManualChannelUrl('');
+      setManualMapLoading(false);
+    }
+  };
 
   useEffect(() => {
     const syncMappings = () => setTipMappings(getTipUserMappings());
@@ -383,8 +504,12 @@ export default function SettingsDrawer({
     if (!isOpen) return;
     const checkConnected = async () => {
       try {
-        const { supabase } = await import('@/lib/supabase');
-        const { data: { session } } = await supabase.auth.getSession();
+        const [{ createAuthClient, createClient }] = await Promise.all([
+          import('@/utils/supabase/client')
+        ]);
+        const authSupabase = createAuthClient();
+        const appSupabase = createClient();
+        const { data: { session } } = await authSupabase.auth.getSession();
 
         const activeEmail = session?.user?.email || user?.email || currentUserEmail;
         const activeUserId = session?.user?.id || user?.id;
@@ -396,7 +521,7 @@ export default function SettingsDrawer({
           if (activeUserId) conds.push(`id.eq.${activeUserId}`);
           if (activeEmail) conds.push(`email.eq.${activeEmail}`);
 
-          const { data } = await supabase
+          const { data } = await appSupabase
             .from('Youtube')
             .select('custom_handle, channel_name, channel_id, avatar_url, youtube_cookie, youtube_refresh_token')
             .or(conds.join(','))
@@ -434,6 +559,9 @@ export default function SettingsDrawer({
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab);
+    } else {
+      setShowHighlightUrl(false);
+      setShowRollingUrl(false);
     }
   }, [isOpen, initialTab]);
   
@@ -443,8 +571,10 @@ export default function SettingsDrawer({
   const confirmKickDisconnect = async () => {
     setIsKickDisconnectModalOpen(false);
     try {
-      const { asSupabase } = await import('@/lib/supabase');
-      const { data: { session } } = await asSupabase.auth.getSession();
+      const { createAuthClient, createClient } = await import('@/utils/supabase/client');
+      const authSupabase = createAuthClient();
+      const appSupabase = createClient();
+      const { data: { session } } = await authSupabase.auth.getSession();
       const uId = session?.user?.id;
       const uEmail = session?.user?.email;
 
@@ -452,10 +582,16 @@ export default function SettingsDrawer({
         const conds = [];
         if (uId) conds.push(`id.eq.${uId}`);
         if (uEmail) conds.push(`email.eq.${uEmail}`);
-        await asSupabase.from('Kick').update({
+        await appSupabase.from('Kick').update({
           is_connected: false,
           updated_at: new Date().toISOString()
         }).or(conds.join(','));
+        if (uId) {
+          await appSupabase.from('users').update({
+            kick_connected: false,
+            updated_at: new Date().toISOString()
+          }).eq('id', uId);
+        }
       }
     } catch (e) {}
 
@@ -664,9 +800,22 @@ export default function SettingsDrawer({
     ytSuperchatBodyColor: settings.ytSuperchatBodyColor || '#ffffff',
   });
 
+  const overlayRoomKey = React.useMemo(() => {
+    if (user?.id) return String(user.id).trim();
+    if (typeof window !== 'undefined') {
+      try {
+        const storedId = JSON.parse(localStorage.getItem('prochat_user') || '{}')?.id;
+        if (storedId) return String(storedId).trim();
+      } catch {}
+    }
+    return 'default';
+  }, [user?.id]);
+
   const getHighlightOverlayUrl = () => {
     if (typeof window === 'undefined') return '';
-    return `${window.location.origin}/overlay?mode=highlight`;
+    return overlayRoomKey && overlayRoomKey !== 'default'
+      ? `${window.location.origin}/overlay?mode=highlight&key=${encodeURIComponent(overlayRoomKey)}`
+      : `${window.location.origin}/overlay?mode=highlight`;
   };
 
   const handleCopyHighlightUrl = () => {
@@ -774,42 +923,42 @@ export default function SettingsDrawer({
       autoHideSeconds: settings.overlayFadeTime || 12
     };
 
+    const bcName = `multichat_highlight_overlay:${overlayRoomKey}`;
+    const storageKey = `multichat_active_highlight_event:${overlayRoomKey}`;
+    const apiUrl = `/api/overlay/highlight?key=${encodeURIComponent(overlayRoomKey)}`;
+
     try {
-      const bc = new BroadcastChannel('multichat_highlight_overlay');
+      const bc = new BroadcastChannel(bcName);
       bc.postMessage({ command: 'show', eventId, data: testData, overlayConfig });
       setTimeout(() => bc.close(), 500);
-      localStorage.setItem('multichat_active_highlight_event', JSON.stringify({ command: 'show', eventId, data: testData, overlayConfig, timestamp: Date.now() }));
+      localStorage.setItem(storageKey, JSON.stringify({ command: 'show', eventId, data: testData, overlayConfig, timestamp: Date.now() }));
     } catch (e) {}
 
     try {
-      fetch('/api/overlay/highlight', {
+      fetch(apiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ command: 'show', eventId, data: testData, overlayConfig })
+        body: JSON.stringify({ command: 'show', eventId, data: testData, overlayConfig, key: overlayRoomKey })
       }).catch(() => {});
     } catch (e) {}
 
     try {
-      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-      if (supabaseUrl && supabaseKey) {
-        import('@/utils/supabase/client').then(({ createClient }) => {
-          const supabase = createClient();
-          const channel = supabase.channel('multichat_highlight_overlay', {
-            config: { broadcast: { self: true } }
-          });
-          channel.subscribe((status) => {
-            if (status === 'SUBSCRIBED') {
-              channel.send({
-                type: 'broadcast',
-                event: 'highlight',
-                payload: { command: 'show', eventId, data: testData, overlayConfig }
-              }).catch(() => {});
-              setTimeout(() => channel.unsubscribe(), 1000);
-            }
-          });
-        }).catch(() => {});
-      }
+      import('@/utils/supabase/client').then(({ createClient }) => {
+        const supabase = createClient();
+        const channel = supabase.channel(bcName, {
+          config: { broadcast: { self: true } }
+        });
+        channel.subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            channel.send({
+              type: 'broadcast',
+              event: 'highlight',
+              payload: { command: 'show', eventId, data: testData, overlayConfig }
+            }).catch(() => {});
+            setTimeout(() => channel.unsubscribe(), 1000);
+          }
+        });
+      }).catch(() => {});
     } catch (e) {}
   };
 
@@ -954,7 +1103,7 @@ export default function SettingsDrawer({
             onClick={handleClose}
             aria-label="Close Settings"
           >
-            &times;
+            <X size={17} strokeWidth={2.2} />
           </button>
         </div>
 
@@ -2146,8 +2295,9 @@ export default function SettingsDrawer({
 
                               if (!userId) {
                                 try {
-                                  const { asSupabase } = await import('@/lib/supabase');
-                                  const { data: { session } } = await asSupabase.auth.getSession();
+                                  const { createAuthClient } = await import('@/utils/supabase/client');
+                                  const authClient = createAuthClient();
+                                  const { data: { session } } = await authClient.auth.getSession();
                                   if (session?.user?.id) {
                                     userId = session.user.id;
                                     email = email || session.user.email || '';
@@ -2269,16 +2419,6 @@ export default function SettingsDrawer({
             <div className="settings-section" id="overlay">
               <div className="settings-appearance-subtabs-container" role="tablist">
                 <button 
-                  className={`settings-appearance-subtab ${overlaySubtab === 'highlight' ? 'active' : ''}`} 
-                  onClick={() => {
-                    setOverlaySubtab('highlight');
-                    document.getElementById('overlay-sub-highlight')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  }} 
-                  type="button"
-                >
-                  Highlight Overlay (OBS)
-                </button>
-                <button 
                   className={`settings-appearance-subtab ${overlaySubtab === 'type' ? 'active' : ''}`} 
                   onClick={() => {
                     setOverlaySubtab('type');
@@ -2287,6 +2427,16 @@ export default function SettingsDrawer({
                   type="button"
                 >
                   Overlay Type
+                </button>
+                <button 
+                  className={`settings-appearance-subtab ${overlaySubtab === 'highlight' ? 'active' : ''}`} 
+                  onClick={() => {
+                    setOverlaySubtab('highlight');
+                    document.getElementById('overlay-sub-highlight')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }} 
+                  type="button"
+                >
+                  Highlight Overlay
                 </button>
                 <button 
                   className={`settings-appearance-subtab ${overlaySubtab === 'rolling' ? 'active' : ''}`} 
@@ -2622,26 +2772,26 @@ export default function SettingsDrawer({
 
               {/* Highlight Overlay Card */}
               <div id="overlay-sub-highlight" className="settings-section-card" style={{ border: '1px solid rgba(255, 255, 255, 0.12)', background: '#0d0d0d', boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.08)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                  <div className="settings-header-secondary" style={{ color: '#ffffff', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-                    <img
-                      src="/icons/Overlay.svg"
-                      alt=""
-                      width={16}
-                      height={16}
-                      style={{ width: '16px', height: '16px', objectFit: 'contain', display: 'block', flexShrink: 0 }}
-                    />
-                    <span>Live Stream Chat Highlight Overlay (OBS)</span>
-                  </div>
-                  <span style={{ fontSize: '10px', fontWeight: 800, padding: '2px 6px', borderRadius: '4px', background: 'rgba(255, 255, 255, 0.12)', color: '#ffffff', border: '1px solid rgba(255, 255, 255, 0.15)' }}>FEATURED</span>
+                <div className="settings-header-secondary" style={{ color: '#ffffff', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                  <img
+                    src="/icons/Overlay.svg"
+                    alt=""
+                    width={16}
+                    height={16}
+                    style={{ width: '16px', height: '16px', objectFit: 'contain', display: 'block', flexShrink: 0 }}
+                  />
+                  <span>Live Stream Chat Highlight Overlay</span>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-                    Click any chat or Super Chat in the dashboard (or press <kbd style={{ background: '#27272a', padding: '1px 5px', borderRadius: '3px', color: '#fff' }}>ESC</kbd> to hide) to instantly feature it on stream with slide-in animations, chatter badges, and golden ribbon tiers.
+                  <span style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                    Click any chat or Super Chat to feature it on OBS • Press <kbd style={{ background: '#18181b', border: '1px solid rgba(255,255,255,0.14)', padding: '1px 5px', borderRadius: '4px', color: '#fff', fontSize: '11px' }}>ESC</kbd> to hide
                   </span>
-                  <div className="obs-url-box" style={{ background: '#000000', padding: '10px', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.12)', fontFamily: 'monospace', fontSize: 12.5, wordBreak: 'break-all', color: '#e4e4e7' }}>
-                    {getHighlightOverlayUrl()}
-                  </div>
+                  <SensitiveObsUrlField
+                    url={getHighlightOverlayUrl()}
+                    revealed={showHighlightUrl}
+                    onToggle={() => setShowHighlightUrl((v) => !v)}
+                    label="Highlight Overlay URL"
+                  />
                   <div className="overlay-action-buttons-row" style={{ display: 'flex', gap: '10px', alignItems: 'center', width: '100%' }}>
                     <button 
                       className="add-channel-btn" 
@@ -2719,7 +2869,7 @@ export default function SettingsDrawer({
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <div>
                             <div style={{ fontSize: 13, fontWeight: 600, color: '#d4d4d4' }}>Auto-Trigger Super Chats, Gifts &amp; Memberships</div>
-                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Automatically stack live native Super Chats, Jewels/gifts &amp; memberships (ignores bots; external tips stay manual)</div>
+                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Automatically stack live native Super Chats, Jewels/gifts &amp; memberships</div>
                           </div>
                           <label className="switch">
                             <input
@@ -3033,12 +3183,15 @@ export default function SettingsDrawer({
               <div id="overlay-sub-rolling" className="settings-section-card" style={{ marginTop: '12px' }}>
                 <div className="settings-header-secondary">Standard Rolling Chat Overlay URL</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-                    Copy this link to display continuous live chat feed inside OBS Studio.
+                  <span style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                    Continuous live chat feed URL for OBS Studio Browser Source.
                   </span>
-                  <div className="obs-url-box" style={{ background: '#000000', padding: '10px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.12)', fontFamily: 'monospace', fontSize: 12.5, wordBreak: 'break-all' }}>
-                    {getOverlayUrl()}
-                  </div>
+                  <SensitiveObsUrlField
+                    url={getOverlayUrl()}
+                    revealed={showRollingUrl}
+                    onToggle={() => setShowRollingUrl((v) => !v)}
+                    label="Standard Rolling Chat Overlay URL"
+                  />
                   <button 
                     className="add-channel-btn" 
                     style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '10px 0' }}
@@ -3181,7 +3334,7 @@ export default function SettingsDrawer({
                         transition: 'all 0.2s ease',
                       }}
                     >
-                      <Trash2 size={13} />
+                      <TrashCustomIcon size={13} />
                       <span>Clear All</span>
                     </button>
                   )}
@@ -3190,6 +3343,55 @@ export default function SettingsDrawer({
                 <span style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.55 }}>
                   Pair a bot tip alert (e.g. <code style={{ color: '#e4e4e7', background: '#141414', padding: '1px 5px', borderRadius: '4px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>@StreamElements Jethiya UPI ₹1.00</code>) with a chatter once to save them here. Future tips from any of their bot names will refresh their DP, username &amp; badges and launch automatically. Press <kbd style={{ background: '#141414', border: '1px solid rgba(255, 255, 255, 0.14)', padding: '1px 6px', borderRadius: '4px', color: '#fff', fontSize: '11.5px', fontWeight: 700 }}>ESC</kbd> within 60s after linking to undo a wrong match.
                 </span>
+
+                {/* Manual Mapping Form: Add by Bot Donor Name + User Channel URL */}
+                <form onSubmit={handleAddManualMapping} className="tip-map-manual-card">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 700, color: '#ffffff', letterSpacing: '0.01em' }}>
+                      Add Mapping Manually
+                    </span>
+                    <span style={{ fontSize: '11px', color: '#71717a' }}>
+                      Supports YouTube, Kick &amp; Twitch channel URLs
+                    </span>
+                  </div>
+                  <div className="tip-map-manual-row">
+                    <input
+                      type="text"
+                      className="tip-map-manual-input"
+                      value={manualBotName}
+                      onChange={(e) => {
+                        setManualBotName(e.target.value);
+                        if (manualMapError) setManualMapError('');
+                      }}
+                      placeholder="Bot donor name (e.g. Jethiya)"
+                      disabled={manualMapLoading}
+                    />
+                    <input
+                      type="text"
+                      className="tip-map-manual-input tip-map-manual-url"
+                      value={manualChannelUrl}
+                      onChange={(e) => {
+                        setManualChannelUrl(e.target.value);
+                        if (manualMapError) setManualMapError('');
+                      }}
+                      placeholder="User channel URL (youtube.com/@...)"
+                      disabled={manualMapLoading}
+                    />
+                    <button
+                      type="submit"
+                      className="add-channel-btn tip-map-manual-submit"
+                      disabled={manualMapLoading}
+                    >
+                      {manualMapLoading ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />}
+                      <span>{manualMapLoading ? 'Adding...' : 'Add Mapping'}</span>
+                    </button>
+                  </div>
+                  {manualMapError && (
+                    <span style={{ fontSize: '11.5px', color: '#fca5a5', fontWeight: 500 }}>
+                      {manualMapError}
+                    </span>
+                  )}
+                </form>
 
                 {/* Search Box */}
                 <div className="tip-map-search-box">
@@ -3344,7 +3546,7 @@ export default function SettingsDrawer({
                                   transition: 'all 0.2s ease',
                                 }}
                               >
-                                <Trash2 size={12} />
+                                <TrashCustomIcon size={12} />
                                 <span>Unlink</span>
                               </button>
                             </div>

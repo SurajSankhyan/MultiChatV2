@@ -1,6 +1,19 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
+import {
+  AUTH_SUPABASE_ANON_KEY,
+  AUTH_SUPABASE_URL,
+  MULTICHAT_TOKEN_COOKIE,
+  exchangeCentralTokenForMultiChat,
+  parseJwtPayload,
+} from '@/utils/supabase/swapToken'
+
+function getCookieMaxAge(token: string, fallbackSeconds = 3600): number {
+  const exp = parseJwtPayload(token)?.exp;
+  if (!exp) return fallbackSeconds;
+  return Math.max(60, Math.floor(exp - Date.now() / 1000) - 30);
+}
 
 async function scrapeYouTubeChannel(input: string) {
   try {
@@ -122,13 +135,14 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const code = searchParams.get('code');
   const next = searchParams.get('next') ?? '/dashboard';
+  const safeNext = next.startsWith('/') ? next : '/dashboard';
   const isConnectingYoutube = searchParams.get('connect_youtube') === 'true';
 
   if (code) {
     const cookieStore = await cookies()
-    const supabase = createServerClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://bwwdzkhtnaepamsfivds.supabase.co',
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ3d2R6a2h0bmFlcGFtc2ZpdmRzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI4MzUxNjMsImV4cCI6MjA5ODQxMTE2M30.60vipeZzzdplww-8fuRD_LYvQ-2oawfNm-kx2ur3So0',
+    const authSupabase = createServerClient(
+      AUTH_SUPABASE_URL,
+      AUTH_SUPABASE_ANON_KEY,
       {
         cookies: {
           get(name: string) {
@@ -144,10 +158,10 @@ export async function GET(request: Request) {
       }
     )
 
-    const { data: { user, session }, error } = await supabase.auth.exchangeCodeForSession(code)
+    const { data: { user, session }, error } = await authSupabase.auth.exchangeCodeForSession(code)
 
     if (!error && user) {
-      const cleanNext = (next || '').split('?')[0].split('#')[0];
+      const cleanNext = (safeNext || '').split('?')[0].split('#')[0];
       if (cleanNext === '/update-password') {
         return NextResponse.redirect(`${canonicalOrigin}/update-password`);
       }
@@ -155,8 +169,8 @@ export async function GET(request: Request) {
       const rawProviderToken = session?.provider_refresh_token;
       const googleRefreshToken = (rawProviderToken && rawProviderToken.startsWith('1//')) ? rawProviderToken : null;
 
-      // 1. Fetch existing YouTube row for this user to check for filled YouTube channel details
-      const { data: existingYtRow } = await supabase
+      // 1. Fetch existing Central Auth YouTube row for this user (auto-synced to MultiChat DB)
+      const { data: existingYtRow } = await authSupabase
         .from('Youtube')
         .select('*')
         .or(`id.eq.${user.id},email.eq.${user.email || ''}`)
@@ -198,7 +212,7 @@ export async function GET(request: Request) {
           if (!existingSubs && ytChannel.subscribers) subsVal = ytChannel.subscribers;
         }
 
-        // Upsert into Central Auth 'Youtube' table (preserving existing connected details)
+        // Upsert into Central Auth 'Youtube' table (preserving existing connected details; synced to MultiChat DB)
         const youtubePayload: any = {
           id: existingYtRow?.id || user.id,
           email: user.email || existingYtRow?.email || '',
@@ -211,7 +225,7 @@ export async function GET(request: Request) {
           youtube_refresh_token: existingRefreshToken || googleRefreshToken
         };
 
-        const { error: ytErr } = await supabase
+        const { error: ytErr } = await authSupabase
           .from('Youtube')
           .upsert(youtubePayload, { onConflict: 'id' });
 
@@ -221,46 +235,73 @@ export async function GET(request: Request) {
           console.log(`[Auth Callback] Successfully updated Youtube table (Preserved existing channel: ${hasFilledChannel})`);
         }
 
-        // 2. Upsert into Central Auth 'profiles' table if it exists
-        try {
-          const profilePayload: any = {
-            id: existingYtRow?.id || user.id,
-            email: user.email || '',
-            channel_id: existingChannelId || channelIdVal || '',
-            channel_name: existingChannelName || channelNameVal,
-            avatar_url: existingAvatarUrl || avatarUrlVal,
-            total_views: (existingViews !== undefined && existingViews !== null && existingViews > 0) ? existingViews : viewsVal,
-            subscribers: (existingSubs !== undefined && existingSubs !== null && existingSubs > 0) ? existingSubs : subsVal,
-            youtube_refresh_token: existingRefreshToken || googleRefreshToken
-          };
-
-          await supabase
-            .from('profiles')
-            .upsert(profilePayload, { onConflict: 'id' });
-        } catch (e) {}
-
         if (isConnectingYoutube) {
-          return NextResponse.redirect(`${canonicalOrigin}${next}#youtube_connected=true`);
+          return NextResponse.redirect(`${canonicalOrigin}${safeNext}#youtube_connected=true`);
         }
       }
 
-      // Check existing user
-      const { data: existingUser } = await supabase
+      // Check registration completeness (username + country or metadata username)
+      const { data: existingUser } = await authSupabase
         .from('users')
-        .select('id, username')
+        .select('id, username, country')
         .eq('id', user.id)
         .maybeSingle();
 
-      if (!existingUser || !existingUser.username) {
-        return NextResponse.redirect(`${canonicalOrigin}/signup?email=${encodeURIComponent(user.email || '')}&next=${encodeURIComponent(next)}`)
+      const hasMetadataUsername = Boolean(
+        user.user_metadata?.username && String(user.user_metadata.username).trim()
+      );
+      const hasCompletedDbProfile = Boolean(
+        existingUser?.username &&
+          String(existingUser.username).trim() &&
+          existingUser?.country &&
+          String(existingUser.country).trim()
+      );
+
+      if (hasMetadataUsername || hasCompletedDbProfile) {
+        if (
+          user.user_metadata?.username &&
+          (!existingUser ||
+            !existingUser.username ||
+            (!existingUser.country && user.user_metadata?.country))
+        ) {
+          const usernameMeta = user.user_metadata.username;
+          const countryMeta = user.user_metadata?.country || existingUser?.country || '';
+          const metaAvatar =
+            user.user_metadata?.avatar_url || user.user_metadata?.picture || null;
+          await authSupabase.from('users').upsert({
+            id: user.id,
+            email: user.email || '',
+            username: usernameMeta,
+            country: countryMeta,
+            ...(metaAvatar ? { avatar_url: metaAvatar } : {}),
+          });
+        }
+
+        const username = existingUser?.username || user.user_metadata?.username || user.email?.split('@')[0] || 'Streamer';
+        const avatar = username.charAt(0).toUpperCase();
+        const divider = safeNext.includes('?') ? '&' : '?';
+        const finalNext = `${safeNext}${divider}username=${encodeURIComponent(username)}&avatar=${encodeURIComponent(avatar)}`;
+
+        const response = NextResponse.redirect(`${canonicalOrigin}${finalNext}`);
+        if (session?.access_token) {
+          const swapped = await exchangeCentralTokenForMultiChat(session.access_token);
+          if (swapped?.access_token) {
+            response.cookies.set(MULTICHAT_TOKEN_COOKIE, swapped.access_token, {
+              httpOnly: true,
+              sameSite: 'lax',
+              secure: process.env.NODE_ENV === 'production',
+              path: '/',
+              maxAge: getCookieMaxAge(swapped.access_token, swapped.expires_in),
+            });
+          }
+        }
+        return response;
       }
 
-      const username = existingUser.username;
-      const avatar = username.charAt(0).toUpperCase();
-      const divider = next.includes('?') ? '&' : '?';
-      const finalNext = `${next}${divider}username=${encodeURIComponent(username)}&avatar=${encodeURIComponent(avatar)}`;
-
-      return NextResponse.redirect(`${canonicalOrigin}${finalNext}`)
+      // Incomplete Google user: redirect to /signup with verified email
+      return NextResponse.redirect(
+        `${canonicalOrigin}/signup?email=${encodeURIComponent(user.email || '')}&next=${encodeURIComponent(safeNext)}`
+      );
     }
   }
 

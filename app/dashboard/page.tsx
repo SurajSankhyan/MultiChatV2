@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { createClient } from '@/utils/supabase/client';
+import { createAuthClient, getMultiChatAccessToken, signOutAll } from '@/utils/supabase/client';
 import '@/multichat/index.css';
 import { GeometricLoader } from '@/components/ui/GeometricLoader';
 
@@ -23,7 +23,7 @@ const MultiChatApp = dynamic(
 
 export default function DashboardPage() {
   const router = useRouter();
-  const supabase = useMemo(() => createClient(), []);
+  const supabase = useMemo(() => createAuthClient(), []);
 
   useEffect(() => {
     let mounted = true;
@@ -64,6 +64,7 @@ export default function DashboardPage() {
     supabase.auth.getSession().then(({ data: { session }, error }) => {
       if (!mounted) return;
       if (session?.user) {
+        getMultiChatAccessToken().catch(() => {});
         return;
       }
       if (!hasLocalUser) {
@@ -80,7 +81,7 @@ export default function DashboardPage() {
 
   const handleLogout = async () => {
     try {
-      await supabase.auth.signOut();
+      await signOutAll();
     } catch (e) {}
     if (typeof window !== 'undefined') {
       localStorage.removeItem('prochat_user');

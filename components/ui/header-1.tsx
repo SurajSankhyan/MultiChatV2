@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 import { MenuToggleIcon } from '@/components/ui/menu-toggle-icon';
 import { useScroll } from '@/components/ui/use-scroll';
 import { createPortal } from 'react-dom';
-import { supabase } from '@/lib/supabase';
+import { createClient, createAuthClient, signOutAll } from '@/utils/supabase/client';
 
 export function Header() {
 	const [open, setOpen] = React.useState(false);
@@ -48,17 +48,20 @@ export function Header() {
 		});
 	};
 
+	const authSupabase = React.useMemo(() => createAuthClient(), []);
+	const appSupabase = React.useMemo(() => createClient(), []);
+
 	// Auth State Listener
 	React.useEffect(() => {
 		const fetchSession = async () => {
-			const { data: { session } } = await supabase.auth.getSession();
+			const { data: { session } } = await authSupabase.auth.getSession();
 			if (session?.user) {
 				setUser(session.user);
-				const { data: profileData } = await supabase
-					.from('profiles')
-					.select('role, channel_id, channel_name, avatar_url')
+				const { data: profileData } = await appSupabase
+					.from('Youtube')
+					.select('channel_id, channel_name, avatar_url')
 					.eq('id', session.user.id)
-					.single();
+					.maybeSingle();
 				setProfile(profileData);
 			} else {
 				setUser(null);
@@ -68,14 +71,14 @@ export function Header() {
 
 		fetchSession();
 
-		const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+		const { data: { subscription } } = authSupabase.auth.onAuthStateChange(async (event, session) => {
 			if (session?.user) {
 				setUser(session.user);
-				const { data: profileData } = await supabase
-					.from('profiles')
-					.select('role, channel_id, channel_name, avatar_url')
+				const { data: profileData } = await appSupabase
+					.from('Youtube')
+					.select('channel_id, channel_name, avatar_url')
 					.eq('id', session.user.id)
-					.single();
+					.maybeSingle();
 				setProfile(profileData);
 			} else {
 				setUser(null);
@@ -86,7 +89,7 @@ export function Header() {
 		return () => {
 			subscription.unsubscribe();
 		};
-	}, []);
+	}, [authSupabase, appSupabase]);
 
 	React.useEffect(() => {
 		if (open || setupOpen || authOpen) {
@@ -107,25 +110,13 @@ export function Header() {
 
 		try {
 			if (isSignUp) {
-				const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
+				const { data: signUpData, error: signUpErr } = await authSupabase.auth.signUp({
 					email,
 					password,
 				});
 				if (signUpErr) throw signUpErr;
 
 				if (signUpData.user) {
-					const { error: profileErr } = await supabase
-						.from('profiles')
-						.upsert([
-							{
-								id: signUpData.user.id,
-								email: email,
-								role: 'creator',
-								channel_id: channelId,
-								channel_name: email.split('@')[0],
-							}
-						]);
-					if (profileErr) throw profileErr;
 					setSignUpSuccess(true);
 					setTimeout(() => {
 						setIsSignUp(false);
@@ -135,7 +126,7 @@ export function Header() {
 					}, 2000);
 				}
 			} else {
-				const { error: signInErr } = await supabase.auth.signInWithPassword({
+				const { error: signInErr } = await authSupabase.auth.signInWithPassword({
 					email,
 					password,
 				});
@@ -152,7 +143,7 @@ export function Header() {
 	};
 
 	const handleLogout = async () => {
-		await supabase.auth.signOut();
+		await signOutAll();
 	};
 
 	return (

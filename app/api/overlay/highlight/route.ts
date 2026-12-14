@@ -26,13 +26,30 @@ interface HighlightStoreState {
   updatedAt: number;
 }
 
+const MAX_ROOM_STORES = 500;
+
 const globalForHighlight = globalThis as typeof globalThis & {
-  __multichatHighlightState?: HighlightStoreState;
+  __multichatHighlightStores?: Map<string, HighlightStoreState>;
 };
 
-function getState(): HighlightStoreState {
-  if (!globalForHighlight.__multichatHighlightState) {
-    globalForHighlight.__multichatHighlightState = {
+function sanitizeRoomKey(raw?: string | null): string {
+  const cleaned = (raw || '').trim();
+  if (!cleaned) return 'default';
+  return cleaned.slice(0, 128);
+}
+
+function getRoomStore(roomKey: string): HighlightStoreState {
+  if (!globalForHighlight.__multichatHighlightStores) {
+    globalForHighlight.__multichatHighlightStores = new Map();
+  }
+  const stores = globalForHighlight.__multichatHighlightStores;
+  let state = stores.get(roomKey);
+  if (!state) {
+    if (stores.size >= MAX_ROOM_STORES) {
+      const oldestKey = stores.keys().next().value;
+      if (oldestKey) stores.delete(oldestKey);
+    }
+    state = {
       seq: 0,
       eventId: 'initial',
       command: 'hide',
@@ -42,8 +59,13 @@ function getState(): HighlightStoreState {
       configVersion: 0,
       updatedAt: Date.now(),
     };
+    stores.set(roomKey, state);
+  } else {
+    // Refresh insertion order for basic LRU eviction
+    stores.delete(roomKey);
+    stores.set(roomKey, state);
   }
-  return globalForHighlight.__multichatHighlightState;
+  return state;
 }
 
 export async function OPTIONS() {
@@ -54,7 +76,12 @@ export async function OPTIONS() {
 }
 
 export async function GET(req: NextRequest) {
-  const state = getState();
+  const roomKey = sanitizeRoomKey(
+    req.nextUrl.searchParams.get('key') ||
+      req.nextUrl.searchParams.get('uid') ||
+      req.nextUrl.searchParams.get('room')
+  );
+  const state = getRoomStore(roomKey);
   const sinceSeqParam = req.nextUrl.searchParams.get('sinceSeq');
   const sinceSeq = sinceSeqParam !== null ? parseInt(sinceSeqParam, 10) : NaN;
   const pendingEvents =
@@ -65,6 +92,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(
     {
       success: true,
+      roomKey,
       seq: state.seq,
       eventId: state.eventId,
       command: state.command,
@@ -81,7 +109,14 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const state = getState();
+    const roomKey = sanitizeRoomKey(
+      req.nextUrl.searchParams.get('key') ||
+        req.nextUrl.searchParams.get('uid') ||
+        req.nextUrl.searchParams.get('room') ||
+        body?.key ||
+        body?.roomKey
+    );
+    const state = getRoomStore(roomKey);
     const incomingCmd = body?.command;
 
     if (body?.overlayConfig && typeof body.overlayConfig === 'object') {
@@ -97,6 +132,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           success: true,
+          roomKey,
           seq: state.seq,
           eventId: state.eventId,
           command: state.command,
@@ -136,6 +172,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         success: true,
+        roomKey,
         seq: state.seq,
         eventId: state.eventId,
         command: state.command,

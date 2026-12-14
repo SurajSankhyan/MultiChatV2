@@ -1,10 +1,7 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createClient as createAppServerClient, createAuthClient } from '@/utils/supabase/server';
+import { asSupabase as serviceFallbackSupabase } from '@/lib/supabase';
 import crypto from 'crypto';
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://bwwdzkhtnaepamsfivds.supabase.co';
-const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
-const supabase = createClient(supabaseUrl, supabaseKey);
 
 function emailToUuid(email: string): string {
   const hash = crypto.createHash('md5').update(email.toLowerCase().trim()).digest('hex');
@@ -13,11 +10,17 @@ function emailToUuid(email: string): string {
 
 export async function POST(request: Request) {
   try {
+    const supabase = process.env.SUPABASE_SERVICE_ROLE_KEY
+      ? serviceFallbackSupabase
+      : await createAppServerClient();
+    const authClient = await createAuthClient();
+    const { data: { user: authUser } } = await authClient.auth.getUser().catch(() => ({ data: { user: null } }));
+
     const body = await request.json();
     const { username, accessToken, refreshToken, avatarUrl, userId, email, channelId, chatroomId } = body;
 
-    let matchedUserId = userId || '';
-    let targetUserEmail = email || '';
+    let matchedUserId = authUser?.id || userId || '';
+    let targetUserEmail = authUser?.email || email || '';
     const targetEmailClean = targetUserEmail ? targetUserEmail.trim().toLowerCase() : '';
 
     if (!targetEmailClean) {
@@ -65,11 +68,10 @@ export async function POST(request: Request) {
       kickPayload.kick_refresh_token = refreshToken;
     }
 
-    const { error: upsertErr } = await supabase.from('Kick').upsert(kickPayload, { onConflict: 'email' });
+    const { error: upsertErr } = await supabase.from('Kick').upsert(kickPayload, { onConflict: 'id' });
     if (upsertErr) {
       console.warn('[Kick Save API] Upsert with ID note:', upsertErr.message);
-      delete kickPayload.id;
-      await supabase.from('Kick').upsert(kickPayload, { onConflict: 'email' });
+      await supabase.from('Kick').upsert(kickPayload, { onConflict: 'username' });
     } else {
       console.log(`[Kick Save API] Successfully upserted Kick row for ${targetEmailClean}!`);
     }

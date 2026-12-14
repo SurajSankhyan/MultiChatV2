@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createClient as createAppServerClient } from '@/utils/supabase/server';
+import { asSupabase as serviceFallbackSupabase } from '@/lib/supabase';
 import { execFile } from 'child_process';
 import util from 'util';
 
@@ -42,9 +43,11 @@ async function postWithCurl(url: string, headersObj: Record<string, string>, bod
   }
 }
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://bwwdzkhtnaepamsfivds.supabase.co';
-const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
-const supabase = createClient(supabaseUrl, supabaseKey);
+async function getServerKickClient() {
+  return process.env.SUPABASE_SERVICE_ROLE_KEY
+    ? serviceFallbackSupabase
+    : await createAppServerClient();
+}
 
 const channelInfoCache = new Map<string, { chatroomId: number; broadcasterUserId: number }>();
 
@@ -101,8 +104,9 @@ async function fetchKickChannelInfo(cleanChannel: string, token?: string): Promi
     }
   } catch (e) {}
 
-  // 3. Fallback to check Supabase 'Kick' table
+  // 3. Fallback to check MultiChat Supabase 'Kick' table
   try {
+    const supabase = await getServerKickClient();
     const { data: kickRow } = await supabase
       .from('Kick')
       .select('chatroom_id, channel_id, username')
@@ -183,6 +187,7 @@ async function refreshKickAccessToken(refreshToken: string, userEmail?: string):
 
       if (newAccess && userEmail) {
         try {
+          const supabase = await getServerKickClient();
           await supabase.from('Kick').update({
             kick_access_token: newAccess,
             kick_refresh_token: newRefresh,
@@ -212,6 +217,7 @@ export async function POST(request: Request) {
     let chatroomIdParam = body.chatroomId || body.liveChatId || '';
     let broadcasterUserIdParam = body.broadcasterUserId || body.broadcaster_user_id || null;
 
+    const supabase = await getServerKickClient();
     let senderDbRow: any = null;
 
     // 1. Look up exact Kick row for requesting user's email first

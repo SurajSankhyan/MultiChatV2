@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Copy, Check, Download, RefreshCw, Key, ShieldCheck, Monitor, Apple, CheckCircle2, Clock, AlertCircle } from 'lucide-react';
-import { multichatSupabase as supabase } from '@/lib/supabase';
+import { createAuthClient, createClient as createAppClient } from '@/utils/supabase/client';
 import { PortalModal } from '@/components/ui/PortalModal';
 import { PortalToast } from '@/components/ui/PortalToast';
 
@@ -37,8 +37,9 @@ export default function PairingCodeModal({ isOpen, onClose, userEmail = '', onCo
       const code = generateCodeString();
       const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString(); // 5 min expiry
 
-      // Save pairing_code & code_expires_at to Supabase Youtube table
-      const { data, error } = await supabase
+      const authSupabase = createAuthClient();
+      // Save pairing_code & code_expires_at to Central Auth Youtube table (auto-synced to MultiChat DB)
+      const { data, error } = await authSupabase
         .from('Youtube')
         .update({ 
           pairing_code: code,
@@ -49,7 +50,7 @@ export default function PairingCodeModal({ isOpen, onClose, userEmail = '', onCo
 
       // If no existing row matched by email, insert a new row
       if (!error && (!data || data.length === 0)) {
-        await supabase
+        await authSupabase
           .from('Youtube')
           .insert({
             email: userEmail,
@@ -79,9 +80,9 @@ export default function PairingCodeModal({ isOpen, onClose, userEmail = '', onCo
           clearInterval(timer);
           setIsTimerRunning(false);
 
-          // Nullify expired pairing_code & code_expires_at in Supabase immediately!
+          // Nullify expired pairing_code & code_expires_at in Central Auth Youtube immediately!
           if (userEmail) {
-            supabase
+            createAuthClient()
               .from('Youtube')
               .update({ 
                 pairing_code: null, 
@@ -89,7 +90,7 @@ export default function PairingCodeModal({ isOpen, onClose, userEmail = '', onCo
               })
               .eq('email', userEmail)
               .then(() => {
-                console.log('Expired pairing code nullified in Supabase');
+                console.log('Expired pairing code nullified in Central Auth');
               });
           }
 
@@ -110,14 +111,16 @@ export default function PairingCodeModal({ isOpen, onClose, userEmail = '', onCo
 
     const checkConnectionStatus = async () => {
       try {
-        // Automatically nullify ANY expired pairing codes in Supabase server database
+        const authSupabase = createAuthClient();
+        const appSupabase = createAppClient();
         const nowIso = new Date().toISOString();
-        await supabase
+        await authSupabase
           .from('Youtube')
           .update({ pairing_code: null, code_expires_at: null })
+          .eq('email', userEmail)
           .lt('code_expires_at', nowIso);
 
-        const { data, error } = await supabase
+        const { data, error } = await appSupabase
           .from('Youtube')
           .select('custom_handle, channel_name, avatar_url, subscribers, total_views, youtube_cookie, youtube_refresh_token')
           .eq('email', userEmail)

@@ -11,7 +11,7 @@ import { TextDisperse } from '@/components/ui/TextDisperse';
 import { Reveal } from '@/components/ui/Reveal';
 import { DualShowcaseSection } from '@/components/marketing/DualShowcaseSection';
 import { MultiChatPipeline } from '@/components/marketing/MultiChatPipeline';
-import { createClient } from '@/utils/supabase/client';
+import { createAuthClient } from '@/utils/supabase/client';
 
 const BENTO_FEATURES = [
   {
@@ -134,7 +134,7 @@ export default function LandingPage() {
       return;
     }
 
-    const supabase = createClient();
+    const supabase = createAuthClient();
     supabase.auth.getUser().then(({ data }) => {
       setIsLoggedIn(Boolean(data?.user));
     }).catch(() => {});

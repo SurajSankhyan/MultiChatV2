@@ -1,10 +1,34 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient as createSupabaseClient, type SupabaseClient } from '@supabase/supabase-js';
+import {
+  AUTH_SUPABASE_ANON_KEY,
+  AUTH_SUPABASE_URL,
+  MULTICHAT_SUPABASE_KEY,
+  MULTICHAT_SUPABASE_URL,
+} from '@/utils/supabase/swapToken';
+import { createClient as createBrowserMultiChatClient } from '@/utils/supabase/client';
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://bwwdzkhtnaepamsfivds.supabase.co';
-const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ3d2R6a2h0bmFlcGFtc2ZpdmRzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI4MzUxNjMsImV4cCI6MjA5ODQxMTE2M30.60vipeZzzdplww-8fuRD_LYvQ-2oawfNm-kx2ur3So0';
+/**
+ * Legacy helper aliases rewired cleanly for the 2-Supabase architecture:
+ * - Browser context reuses the swapped-JWT App DB client from `utils/supabase/client.ts`.
+ * - Server/API route context uses `SUPABASE_SERVICE_ROLE_KEY` (if set) or the Multi Chat publishable/anon key.
+ */
+function createAppClient(): SupabaseClient {
+  if (typeof window !== 'undefined') {
+    return createBrowserMultiChatClient();
+  }
+  const serverKey = process.env.SUPABASE_SERVICE_ROLE_KEY || MULTICHAT_SUPABASE_KEY;
+  return createSupabaseClient(MULTICHAT_SUPABASE_URL, serverKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
 
-export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+export const supabase = createAppClient();
 export const asSupabase = supabase;
 export const multichatSupabase = supabase;
 export const hwSupabase = supabase;
 
+export function createCentralAuthAdminFallback(): SupabaseClient {
+  return createSupabaseClient(AUTH_SUPABASE_URL, AUTH_SUPABASE_ANON_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}

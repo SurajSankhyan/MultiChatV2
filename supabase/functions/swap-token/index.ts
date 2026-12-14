@@ -10,47 +10,38 @@ const corsHeaders = {
 // Helper to resolve and import cryptographic keys supporting symmetric (HS256) and asymmetric (ES256/RS256 JWKS) keys
 async function importJwtKey(rawKey: string, usages: KeyUsage[]): Promise<CryptoKey> {
   const cleanKey = rawKey.trim()
-  
+
   if (cleanKey.startsWith('{')) {
     try {
       const jwks = JSON.parse(cleanKey)
       const keys = jwks.keys || [jwks]
       const jwk = keys[0]
-      
+
       if (jwk.kty === 'EC') {
         return await crypto.subtle.importKey(
           "jwk",
           jwk,
-          {
-            name: "ECDSA",
-            namedCurve: jwk.crv || "P-256"
-          },
+          { name: "ECDSA", namedCurve: jwk.crv || "P-256" },
           false,
           usages
         )
       }
-      
+
       if (jwk.kty === 'RSA') {
         return await crypto.subtle.importKey(
           "jwk",
           jwk,
-          {
-            name: "RSASSA-PKCS1-v1_5",
-            hash: "SHA-256"
-          },
+          { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
           false,
           usages
         )
       }
-      
+
       if (jwk.kty === 'oct') {
         return await crypto.subtle.importKey(
           "jwk",
           jwk,
-          {
-            name: "HMAC",
-            hash: "SHA-256"
-          },
+          { name: "HMAC", hash: "SHA-256" },
           false,
           usages
         )
@@ -70,8 +61,37 @@ async function importJwtKey(rawKey: string, usages: KeyUsage[]): Promise<CryptoK
   )
 }
 
+let cachedP1Key: CryptoKey | null = null;
+
+async function getP1VerifyKey(rawKey?: string): Promise<CryptoKey> {
+  if (cachedP1Key) return cachedP1Key;
+
+  if (rawKey && rawKey.trim()) {
+    try {
+      return await importJwtKey(rawKey, ["verify"]);
+    } catch (err: any) {
+      console.warn('Static secret verification key import warning:', err.message);
+    }
+  }
+
+  const jwksRes = await fetch('https://bwwdzkhtnaepamsfivds.supabase.co/auth/v1/.well-known/jwks.json');
+  if (!jwksRes.ok) {
+    throw new Error(`Failed to fetch Central Auth JWKS: ${jwksRes.statusText}`);
+  }
+  const jwksText = await jwksRes.text();
+  const key = await importJwtKey(jwksText, ["verify"]);
+  cachedP1Key = key;
+  return key;
+}
+
+function upgradeGoogleAvatar(rawUrl?: string | null): string | null {
+  if (!rawUrl) return null;
+  return rawUrl.includes('googleusercontent.com')
+    ? rawUrl.replace(/=s\d+(-c)?$/, '=s800-c')
+    : rawUrl;
+}
+
 serve(async (req) => {
-  // Pass CORS preflight checks
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }
@@ -83,14 +103,13 @@ serve(async (req) => {
     const PROJECT_2_JWT_SECRET = Deno.env.get('PROJECT_2_JWT_SECRET') || Deno.env.get('Multichat JWT') || Deno.env.get('YT Timestamp JWT')
     const WEBHOOK_SECRET = Deno.env.get('WEBHOOK_SECRET')
 
-    if (!PROJECT_1_JWT_SECRET || !PROJECT_2_JWT_SECRET) {
+    if (!PROJECT_2_JWT_SECRET) {
       return new Response(
-        JSON.stringify({ error: 'Server misconfiguration: JWT secrets are missing' }),
+        JSON.stringify({ error: 'Server misconfiguration: Multichat JWT secret is missing' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
 
-    // Helper to get service token for database REST API calls
     const getP2ServiceToken = async () => {
       return Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || ''
     }
@@ -100,8 +119,6 @@ serve(async (req) => {
     // -------------------------------------------------------------
     if (url.pathname.endsWith('/delete-user')) {
       const webhookSecret = req.headers.get('x-webhook-secret')
-      console.log(`[DELETE] Received secret: "${webhookSecret}", Expected secret: "${WEBHOOK_SECRET}"`)
-
       if (WEBHOOK_SECRET && webhookSecret !== WEBHOOK_SECRET) {
         return new Response(
           JSON.stringify({ error: 'Unauthorized webhook request' }),
@@ -119,8 +136,6 @@ serve(async (req) => {
       }
 
       const userUuid = deletedUser.id
-      console.log(`Received deletion request for user ${userUuid}`)
-
       const serviceToken = await getP2ServiceToken()
       const supabaseUrl = Deno.env.get('SUPABASE_URL')!
       const p2Url = `${supabaseUrl}/rest/v1/users_data?id=eq.${userUuid}`
@@ -134,15 +149,13 @@ serve(async (req) => {
       })
 
       if (!syncRes.ok) {
-        const syncText = await syncRes.text()
-        console.error(`Failed to delete user ${userUuid} from local database:`, syncRes.status, syncText)
+        console.error(`Failed to delete user ${userUuid}:`, syncRes.status, await syncRes.text())
         return new Response(
           JSON.stringify({ error: 'Failed to delete user from local database' }),
           { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         )
       }
 
-      console.log(`Successfully deleted user ${userUuid} from users_data table`)
       return new Response(
         JSON.stringify({ message: 'User successfully deleted' }),
         { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -150,12 +163,10 @@ serve(async (req) => {
     }
 
     // -------------------------------------------------------------
-    // PATH 3: USER UPDATE WEBHOOK HANDLER (Upserts both users_data & profiles)
+    // PATH 3: USER UPDATE WEBHOOK HANDLER (users_data only)
     // -------------------------------------------------------------
     if (url.pathname.endsWith('/update-user')) {
       const webhookSecret = req.headers.get('x-webhook-secret')
-      console.log(`[UPDATE] Received secret: "${webhookSecret}", Expected secret: "${WEBHOOK_SECRET}"`)
-
       if (WEBHOOK_SECRET && webhookSecret !== WEBHOOK_SECRET) {
         return new Response(
           JSON.stringify({ error: 'Unauthorized webhook request' }),
@@ -177,14 +188,21 @@ serve(async (req) => {
       const newCountry = updatedUser.country || ''
       const email = updatedUser.email || ''
       const isBanned = updatedUser.is_banned === true
-
-      console.log(`Received update request for user ${userUuid}: name="${newUsername}", email="${email}", country="${newCountry}", is_banned=${isBanned}`)
+      const newAvatarUrl = upgradeGoogleAvatar(updatedUser.avatar_url)
 
       const serviceToken = await getP2ServiceToken()
       const supabaseUrl = Deno.env.get('SUPABASE_URL')!
 
-      // 1. Upsert users_data table (creating the user if they do not exist)
-      const syncRes1 = await fetch(`${supabaseUrl}/rest/v1/users_data`, {
+      const userDataBody: Record<string, any> = {
+        id: userUuid,
+        email: email,
+        name: newUsername,
+        country: newCountry,
+        is_banned: isBanned
+      }
+      if (newAvatarUrl) userDataBody.avatar_url = newAvatarUrl
+
+      const syncRes1 = await fetch(`${supabaseUrl}/rest/v1/users_data?on_conflict=id`, {
         method: 'POST',
         headers: {
           'apikey': serviceToken,
@@ -192,46 +210,17 @@ serve(async (req) => {
           'Content-Type': 'application/json',
           'Prefer': 'resolution=merge-duplicates'
         },
-        body: JSON.stringify({
-          id: userUuid,
-          email: email,
-          name: newUsername,
-          country: newCountry,
-          is_banned: isBanned
-        })
+        body: JSON.stringify(userDataBody)
       })
 
       if (!syncRes1.ok) {
-        const syncText = await syncRes1.text()
-        console.error(`Failed to update users_data for user ${userUuid}:`, syncRes1.status, syncText)
+        console.error(`Failed to update users_data for ${userUuid}:`, syncRes1.status, await syncRes1.text())
         return new Response(
           JSON.stringify({ error: 'Failed to update users_data in local database' }),
           { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         )
       }
 
-      // 2. Upsert profiles table (creating the profile if it does not exist)
-      const syncRes2 = await fetch(`${supabaseUrl}/rest/v1/profiles`, {
-        method: 'POST',
-        headers: {
-          'apikey': serviceToken,
-          'Authorization': `Bearer ${serviceToken}`,
-          'Content-Type': 'application/json',
-          'Prefer': 'resolution=merge-duplicates'
-        },
-        body: JSON.stringify({
-          id: userUuid,
-          email: email,
-          role: 'creator'
-        })
-      })
-
-      if (!syncRes2.ok) {
-        const syncText = await syncRes2.text()
-        console.error(`Failed to update profile slot for user ${userUuid}:`, syncRes2.status, syncText)
-      }
-
-      console.log(`Successfully synced user ${userUuid} in local database`)
       return new Response(
         JSON.stringify({ message: 'User successfully updated/inserted' }),
         { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -250,18 +239,23 @@ serve(async (req) => {
     }
     const token1 = authHeader.split(' ')[1]
 
-    // 1. Verify Project 1 JWT token using imported key (supports HS256 & ES256)
-    const key1 = await importJwtKey(PROJECT_1_JWT_SECRET, ["verify"])
-
-    let decoded;
+    // 1. Verify Central Auth JWT (supports static secret + live JWKS fallback)
+    let decoded: Record<string, any>;
     try {
-      decoded = await verify(token1, key1)
-    } catch (tokenErr) {
-      console.error('Project 1 Token verification failed:', tokenErr.message)
-      return new Response(
-        JSON.stringify({ error: `Invalid or expired Project 1 token: ${tokenErr.message}` }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
+      const key1 = await getP1VerifyKey(PROJECT_1_JWT_SECRET);
+      decoded = await verify(token1, key1);
+    } catch (_tokenErr: any) {
+      cachedP1Key = null;
+      try {
+        const key1 = await getP1VerifyKey();
+        decoded = await verify(token1, key1);
+      } catch (retryErr: any) {
+        console.error('Project 1 Token verification failed:', retryErr.message)
+        return new Response(
+          JSON.stringify({ error: `Invalid or expired Project 1 token: ${retryErr.message}` }),
+          { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        )
+      }
     }
 
     const userUuid = decoded.sub
@@ -275,7 +269,7 @@ serve(async (req) => {
     // 2. CHECK BAN STATUS BEFORE ALLOWING TOKEN SWAP
     const serviceToken = await getP2ServiceToken()
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!
-    
+
     try {
       const checkBanRes = await fetch(`${supabaseUrl}/rest/v1/users_data?id=eq.${userUuid}&select=is_banned`, {
         method: 'GET',
@@ -287,7 +281,6 @@ serve(async (req) => {
       if (checkBanRes.ok) {
         const checkBanData = await checkBanRes.json()
         if (checkBanData && checkBanData.length > 0 && checkBanData[0].is_banned === true) {
-          console.warn(`Blocked token swap for banned user: ${userUuid}`)
           return new Response(
             JSON.stringify({ error: 'This user account has been banned from the system.' }),
             { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -298,93 +291,42 @@ serve(async (req) => {
       console.error('Failed to verify user ban status:', banCheckErr.message)
     }
 
-    // 3. Re-sign token for local database using Project 2's secret (HS256)
+    // 3. Re-sign token for Multi Chat using Project 2's secret (HS256)
     const key2 = await importJwtKey(PROJECT_2_JWT_SECRET, ["sign"])
-
-    // Replicate claims, updating issuer and times
     const payload = {
       ...decoded,
       iss: `${supabaseUrl}/auth/v1`,
       iat: getNumericDate(0),
-      exp: getNumericDate(3600) // Valid for 1 hour
+      exp: getNumericDate(3600)
     }
-
     const token2 = await create({ alg: "HS256", typ: "JWT" }, payload, key2)
 
-    // 4. Parallelize database synchronization
-    const username = decoded.user_metadata?.username || decoded.user_metadata?.full_name || decoded.email?.split('@')[0] || 'user'
+    // 4. Insert fallback users_data row ONLY if missing (never overwrite webhook-synced creator data or write back to Central Auth)
+    const username = decoded.user_metadata?.username || decoded.user_metadata?.full_name || decoded.user_metadata?.name || decoded.email?.split('@')[0] || 'user'
+    const oauthAvatar = upgradeGoogleAvatar(decoded.user_metadata?.avatar_url || decoded.user_metadata?.picture || null)
     const country = decoded.user_metadata?.country || ''
 
-    const p1AnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ3d2R6a2h0bmFlcGFtc2ZpdmRzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI4MzUxNjMsImV4cCI6MjA5ODQxMTE2M30.60vipeZzzdplww-8fuRD_LYvQ-2oawfNm-kx2ur3So0'
+    const localBody: Record<string, any> = {
+      id: userUuid,
+      email: decoded.email || '',
+      name: username,
+      country: country
+    }
+    if (oauthAvatar) localBody.avatar_url = oauthAvatar
 
-    const syncPromises = []
+    await fetch(`${supabaseUrl}/rest/v1/users_data?on_conflict=id`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'apikey': serviceToken,
+        'Authorization': `Bearer ${serviceToken}`,
+        'Prefer': 'resolution=ignore-duplicates'
+      },
+      body: JSON.stringify(localBody)
+    }).then(async (res) => {
+      if (!res.ok) console.error('Local users_data fallback insert failed:', res.status, await res.text());
+    }).catch(err => console.error('Local users_data fallback exception:', err.message))
 
-    // Sync to Project 1 (Central Auth)
-    syncPromises.push(
-      fetch('https://bwwdzkhtnaepamsfivds.supabase.co/rest/v1/users', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'apikey': p1AnonKey,
-          'Authorization': `Bearer ${token1}`,
-          'Prefer': 'resolution=merge-duplicates'
-        },
-        body: JSON.stringify({
-          id: userUuid,
-          email: decoded.email || '',
-          username: username,
-          country: country
-        })
-      }).then(async (res) => {
-        if (!res.ok) console.error('P1 Sync failed:', res.status, await res.text());
-      }).catch(err => console.error('P1 Sync exception:', err.message))
-    )
-
-    // Sync to local database (users_data)
-    syncPromises.push(
-      fetch(`${supabaseUrl}/rest/v1/users_data`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'apikey': serviceToken,
-          'Authorization': `Bearer ${serviceToken}`,
-          'Prefer': 'resolution=merge-duplicates'
-        },
-        body: JSON.stringify({
-          id: userUuid,
-          email: decoded.email || '',
-          name: username,
-          country: country
-        })
-      }).then(async (res) => {
-        if (!res.ok) console.error('Local users_data Sync failed:', res.status, await res.text());
-      }).catch(err => console.error('Local users_data Sync exception:', err.message))
-    )
-
-    // Sync to local database (profiles)
-    syncPromises.push(
-      fetch(`${supabaseUrl}/rest/v1/profiles`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'apikey': serviceToken,
-          'Authorization': `Bearer ${serviceToken}`,
-          'Prefer': 'resolution=merge-duplicates'
-        },
-        body: JSON.stringify({
-          id: userUuid,
-          email: decoded.email || '',
-          role: 'creator'
-        })
-      }).then(async (res) => {
-        if (!res.ok) console.error('Local profiles Sync failed:', res.status, await res.text());
-      }).catch(err => console.error('Local profiles Sync exception:', err.message))
-    )
-
-    // Await database updates
-    await Promise.all(syncPromises)
-
-    // Send back swapped token
     return new Response(
       JSON.stringify({
         access_token: token2,

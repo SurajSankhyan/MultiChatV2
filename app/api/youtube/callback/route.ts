@@ -2,7 +2,8 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 import { NextResponse } from 'next/server';
-import { asSupabase } from '@/lib/supabase';
+import { createAuthClient } from '@/utils/supabase/server';
+import { createCentralAuthAdminFallback } from '@/lib/supabase';
 import { innertubeCache } from '@/lib/innertubeSession';
 
 function getCanonicalOrigin(request: Request): string {
@@ -127,8 +128,12 @@ export async function GET(request: Request) {
     // Clear old cached instances so fresh OAuth session is loaded
     innertubeCache.clear();
 
-    // Match target row in Supabase 'Youtube' table
-    const { data: rows } = await asSupabase
+    // Match target row in Central Auth 'Youtube' table (auto-synced to MultiChat DB)
+    const authSupabase = await createAuthClient();
+    const { data: { user: authUser } } = await authSupabase.auth.getUser().catch(() => ({ data: { user: null } }));
+    const ytDb = authUser ? authSupabase : createCentralAuthAdminFallback();
+
+    const { data: rows } = await ytDb
       .from('Youtube')
       .select('id, email, channel_id, custom_handle, channel_name')
       .limit(20);
@@ -136,8 +141,9 @@ export async function GET(request: Request) {
     let targetRow = null;
 
     if (rows && rows.length > 0) {
-      if (userEmail) {
-        targetRow = rows.find((r: any) => (r.email || '').toLowerCase().trim() === userEmail.toLowerCase().trim());
+      const matchEmail = userEmail || authUser?.email;
+      if (matchEmail) {
+        targetRow = rows.find((r: any) => (r.email || '').toLowerCase().trim() === matchEmail.toLowerCase().trim());
       }
       if (!targetRow && channelHandle) {
         const cleanHandle = channelHandle.toLowerCase().replace(/^@+/, '').trim();
@@ -161,7 +167,7 @@ export async function GET(request: Request) {
       if (avatarUrl) updateData.avatar_url = avatarUrl;
       if (channelId) updateData.channel_id = channelId;
 
-      await asSupabase
+      await ytDb
         .from('Youtube')
         .update(updateData)
         .eq('id', targetRow.id);

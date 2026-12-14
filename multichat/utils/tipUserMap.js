@@ -98,6 +98,232 @@ export const parseExternalTipBotMessage = (rawText) => {
   };
 };
 
+export const buildViewerChannelUrl = (viewer) => {
+  if (!viewer) return '';
+  if (viewer.channelUrl) return viewer.channelUrl;
+  const platform = (viewer.platform || 'youtube').toLowerCase();
+  const rawId = viewer.authorExternalChannelId || viewer.channelId || viewer.userId || '';
+  const cleanUser = (viewer.username || viewer.displayName || '').replace(/^@+/, '').trim();
+
+  if (platform === 'youtube') {
+    if (rawId && String(rawId).startsWith('UC')) {
+      return `https://www.youtube.com/channel/${String(rawId).trim()}`;
+    }
+    return cleanUser ? `https://www.youtube.com/@${encodeURIComponent(cleanUser)}` : '';
+  }
+  if (platform === 'kick') {
+    const slug = cleanUser.toLowerCase();
+    return slug ? `https://kick.com/${encodeURIComponent(slug)}` : '';
+  }
+  if (platform === 'twitch') {
+    const slug = cleanUser.toLowerCase();
+    return slug ? `https://www.twitch.tv/${encodeURIComponent(slug)}` : '';
+  }
+  return '';
+};
+
+const toCloudUpiMappingRow = (profile, authUserId) => {
+  const botNames =
+    Array.isArray(profile.aliasLabels) && profile.aliasLabels.length > 0
+      ? profile.aliasLabels
+      : Array.isArray(profile.aliases)
+        ? profile.aliases
+        : [];
+  const channelUrl = buildViewerChannelUrl(profile);
+
+  return {
+    user_id: authUserId,
+    profile_key: profile.profileKey,
+    platform: (profile.platform || 'youtube').toLowerCase(),
+    'channel url': channelUrl || null,
+    channel_id: profile.userId || null,
+    username: profile.username || 'viewer',
+    display_name: profile.displayName || profile.username || 'Viewer',
+    avatar_url: profile.avatarUrl || null,
+    'Bot Names': botNames,
+    metadata: {
+      badges: Array.isArray(profile.badges) ? profile.badges : [],
+      badgeImages: profile.badgeImages || {},
+      badgeVersions: profile.badgeVersions || {},
+      isOwner: !!profile.isOwner,
+      isBroadcaster: !!profile.isBroadcaster,
+      isModerator: !!profile.isModerator,
+      isMember: !!profile.isMember,
+      isVerified: !!profile.isVerified,
+      youtubeRank: profile.youtubeRank || null,
+      giftedSubsCount: profile.giftedSubsCount || null,
+      monthsSubscribed: profile.monthsSubscribed || null,
+      channel: profile.channel || null,
+    },
+    updated_at: new Date().toISOString(),
+  };
+};
+
+const fromCloudUpiMappingRow = (row) => {
+  if (!row || !row.profile_key) return null;
+  const rawLabels = Array.isArray(row['Bot Names']) ? row['Bot Names'] : [];
+  const cleanLabels = rawLabels.map((l) => cleanDisplayAlias(String(l))).filter(Boolean);
+  const normAliases = Array.from(new Set(cleanLabels.map((l) => normalizeTipAlias(l)).filter(Boolean)));
+  const meta = row.metadata && typeof row.metadata === 'object' ? row.metadata : {};
+
+  return {
+    profileKey: row.profile_key,
+    platform: (row.platform || 'youtube').toLowerCase(),
+    channelUrl: row['channel url'] || buildViewerChannelUrl({ platform: row.platform, userId: row.channel_id, username: row.username }),
+    userId: row.channel_id || null,
+    username: row.username || 'viewer',
+    displayName: row.display_name || row.username || 'Viewer',
+    avatarUrl: row.avatar_url || null,
+    badges: Array.isArray(meta.badges) ? meta.badges : [],
+    badgeImages: meta.badgeImages || {},
+    badgeVersions: meta.badgeVersions || {},
+    isOwner: !!meta.isOwner,
+    isBroadcaster: !!meta.isBroadcaster,
+    isModerator: !!meta.isModerator,
+    isMember: !!meta.isMember,
+    isVerified: !!meta.isVerified,
+    youtubeRank: meta.youtubeRank || null,
+    giftedSubsCount: meta.giftedSubsCount || null,
+    monthsSubscribed: meta.monthsSubscribed || null,
+    channel: meta.channel || null,
+    aliases: normAliases,
+    aliasLabels: cleanLabels.length === normAliases.length ? cleanLabels : normAliases,
+    createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
+    updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : Date.now(),
+  };
+};
+
+const getAuthenticatedCloudContext = async () => {
+  if (typeof window === 'undefined') return null;
+  try {
+    const { createAuthClient, createClient } = await import('@/utils/supabase/client');
+    const authClient = createAuthClient();
+    const { data: { session } } = await authClient.auth.getSession();
+    if (!session?.user?.id) return null;
+    return { appClient: createClient(), userId: session.user.id };
+  } catch {
+    return null;
+  }
+};
+
+const syncUpsertCloudProfile = async (profile) => {
+  if (!profile?.profileKey) return;
+  const ctx = await getAuthenticatedCloudContext();
+  if (!ctx) return;
+  try {
+    await ctx.appClient
+      .from('Upi Mapping')
+      .upsert(toCloudUpiMappingRow(profile, ctx.userId), { onConflict: 'user_id,profile_key' });
+  } catch (e) {
+    console.warn('[TipUserMap] Cloud upsert error:', e?.message || e);
+  }
+};
+
+const syncDeleteCloudProfile = async (profileKey) => {
+  if (!profileKey) return;
+  const ctx = await getAuthenticatedCloudContext();
+  if (!ctx) return;
+  try {
+    await ctx.appClient
+      .from('Upi Mapping')
+      .delete()
+      .eq('user_id', ctx.userId)
+      .eq('profile_key', profileKey);
+  } catch (e) {
+    console.warn('[TipUserMap] Cloud delete error:', e?.message || e);
+  }
+};
+
+const syncReplaceAllCloudMappings = async (list) => {
+  const ctx = await getAuthenticatedCloudContext();
+  if (!ctx) return;
+  try {
+    const safeList = Array.isArray(list) ? list : [];
+    const keepKeys = new Set(safeList.map((p) => p.profileKey).filter(Boolean));
+    const { data: existingRows } = await ctx.appClient
+      .from('Upi Mapping')
+      .select('profile_key')
+      .eq('user_id', ctx.userId);
+
+    const toDelete = (existingRows || [])
+      .map((r) => r.profile_key)
+      .filter((k) => k && !keepKeys.has(k));
+
+    if (toDelete.length > 0) {
+      await ctx.appClient
+        .from('Upi Mapping')
+        .delete()
+        .eq('user_id', ctx.userId)
+        .in('profile_key', toDelete);
+    }
+
+    if (safeList.length > 0) {
+      const payload = safeList.map((p) => toCloudUpiMappingRow(p, ctx.userId));
+      await ctx.appClient
+        .from('Upi Mapping')
+        .upsert(payload, { onConflict: 'user_id,profile_key' });
+    }
+  } catch (e) {
+    console.warn('[TipUserMap] Cloud full sync error:', e?.message || e);
+  }
+};
+
+export const loadTipUserMappingsFromCloud = async (explicitUserId = null) => {
+  if (typeof window === 'undefined') return getTipUserMappings();
+  try {
+    const { createAuthClient, createClient } = await import('@/utils/supabase/client');
+    let userId = explicitUserId;
+    if (!userId) {
+      const { data: { session } } = await createAuthClient().auth.getSession();
+      userId = session?.user?.id || null;
+    }
+    if (!userId) return getTipUserMappings();
+
+    const appClient = createClient();
+    const { data: rows, error } = await appClient
+      .from('Upi Mapping')
+      .select('*')
+      .eq('user_id', userId)
+      .order('updated_at', { ascending: false });
+
+    if (error) {
+      console.warn('[TipUserMap] Cloud load note:', error.message);
+      return getTipUserMappings();
+    }
+
+    const cloudList = (rows || []).map(fromCloudUpiMappingRow).filter(Boolean);
+    const localList = getTipUserMappings();
+
+    // Merge local and cloud by profileKey without losing unsynced local aliases
+    const mergedMap = new Map();
+    for (const item of cloudList) {
+      mergedMap.set(item.profileKey, item);
+    }
+    let hasLocalAdditions = false;
+    for (const localItem of localList) {
+      if (!localItem?.profileKey) continue;
+      if (!mergedMap.has(localItem.profileKey)) {
+        mergedMap.set(localItem.profileKey, {
+          ...localItem,
+          channelUrl: localItem.channelUrl || buildViewerChannelUrl(localItem),
+        });
+        hasLocalAdditions = true;
+      }
+    }
+
+    const merged = Array.from(mergedMap.values());
+    saveTipUserMappings(merged);
+
+    if (hasLocalAdditions && merged.length > 0) {
+      await syncReplaceAllCloudMappings(merged);
+    }
+    return merged;
+  } catch (e) {
+    console.warn('[TipUserMap] Failed loading cloud mappings:', e?.message || e);
+    return getTipUserMappings();
+  }
+};
+
 export const buildViewerProfileKey = (viewerMsg) => {
   if (!viewerMsg) return '';
   const platform = (viewerMsg.platform || 'youtube').toLowerCase();
@@ -144,25 +370,28 @@ export const findMappedViewerByAlias = (alias) => {
   return null;
 };
 
-const extractViewerProfileFields = (viewerMsg) => ({
-  platform: (viewerMsg.platform || 'youtube').toLowerCase(),
-  userId: viewerMsg.authorExternalChannelId || viewerMsg.channelId || viewerMsg.userId || null,
-  username: (viewerMsg.username || viewerMsg.displayName || 'viewer').replace(/^@+/, '').trim(),
-  displayName: viewerMsg.displayName || viewerMsg.username || 'Viewer',
-  avatarUrl: viewerMsg.avatarUrl || viewerMsg._resolvedAvatar || viewerMsg.avatar || viewerMsg.authorPhoto || null,
-  badges: Array.isArray(viewerMsg.badges) ? viewerMsg.badges : [],
-  badgeImages: viewerMsg.badgeImages || {},
-  badgeVersions: viewerMsg.badgeVersions || {},
-  isOwner: !!viewerMsg.isOwner,
-  isBroadcaster: !!viewerMsg.isBroadcaster,
-  isModerator: !!viewerMsg.isModerator,
-  isMember: !!viewerMsg.isMember || (Array.isArray(viewerMsg.badges) && (viewerMsg.badges.includes('member') || viewerMsg.badges.includes('subscriber'))),
-  isVerified: !!viewerMsg.isVerified || (Array.isArray(viewerMsg.badges) && viewerMsg.badges.includes('verified')),
-  youtubeRank: viewerMsg.youtubeRank || null,
-  giftedSubsCount: viewerMsg.giftedSubsCount || null,
-  monthsSubscribed: viewerMsg.monthsSubscribed || null,
-  channel: viewerMsg.channel || null,
-});
+const extractViewerProfileFields = (viewerMsg) => {
+  const fields = {
+    platform: (viewerMsg.platform || 'youtube').toLowerCase(),
+    userId: viewerMsg.authorExternalChannelId || viewerMsg.channelId || viewerMsg.userId || null,
+    username: (viewerMsg.username || viewerMsg.displayName || 'viewer').replace(/^@+/, '').trim(),
+    displayName: viewerMsg.displayName || viewerMsg.username || 'Viewer',
+    avatarUrl: viewerMsg.avatarUrl || viewerMsg._resolvedAvatar || viewerMsg.avatar || viewerMsg.authorPhoto || null,
+    badges: Array.isArray(viewerMsg.badges) ? viewerMsg.badges : [],
+    badgeImages: viewerMsg.badgeImages || {},
+    badgeVersions: viewerMsg.badgeVersions || {},
+    isOwner: !!viewerMsg.isOwner,
+    isBroadcaster: !!viewerMsg.isBroadcaster,
+    isModerator: !!viewerMsg.isModerator,
+    isMember: !!viewerMsg.isMember || (Array.isArray(viewerMsg.badges) && (viewerMsg.badges.includes('member') || viewerMsg.badges.includes('subscriber'))),
+    isVerified: !!viewerMsg.isVerified || (Array.isArray(viewerMsg.badges) && viewerMsg.badges.includes('verified')),
+    youtubeRank: viewerMsg.youtubeRank || null,
+    giftedSubsCount: viewerMsg.giftedSubsCount || null,
+    monthsSubscribed: viewerMsg.monthsSubscribed || null,
+    channel: viewerMsg.channel || null,
+  };
+  return { ...fields, channelUrl: buildViewerChannelUrl(fields) };
+};
 
 /**
  * Link a bot donor alias to a real viewer profile (Many-to-One).
@@ -225,12 +454,14 @@ export const upsertTipUserMapping = (alias, viewerMsg) => {
   }
 
   saveTipUserMappings(cleaned);
+  syncReplaceAllCloudMappings(cleaned);
   return { profile: savedProfile, previousSnapshot };
 };
 
 export const rollbackTipUserMapping = (previousSnapshot) => {
   if (!Array.isArray(previousSnapshot)) return;
   saveTipUserMappings(previousSnapshot);
+  syncReplaceAllCloudMappings(previousSnapshot);
 };
 
 export const addAliasToProfile = (profileKey, alias) => {
@@ -260,6 +491,7 @@ export const addAliasToProfile = (profileKey, alias) => {
     })
     .filter((p) => Array.isArray(p.aliases) && p.aliases.length > 0);
   saveTipUserMappings(next);
+  syncReplaceAllCloudMappings(next);
 };
 
 export const removeAliasFromProfile = (profileKey, alias) => {
@@ -280,16 +512,123 @@ export const removeAliasFromProfile = (profileKey, alias) => {
     })
     .filter((p) => Array.isArray(p.aliases) && p.aliases.length > 0);
   saveTipUserMappings(next);
+  const remaining = next.find((p) => p.profileKey === profileKey);
+  if (remaining) {
+    syncUpsertCloudProfile(remaining);
+  } else {
+    syncDeleteCloudProfile(profileKey);
+  }
 };
 
 export const deleteTipUserMapping = (profileKey) => {
   if (!profileKey) return;
   const list = getTipUserMappings().filter((p) => p.profileKey !== profileKey);
   saveTipUserMappings(list);
+  syncDeleteCloudProfile(profileKey);
 };
 
 export const clearAllTipUserMappings = () => {
   saveTipUserMappings([]);
+  syncReplaceAllCloudMappings([]);
+};
+
+export const parseViewerChannelUrlInput = (rawUrl) => {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return null;
+  let normalized = trimmed;
+  if (!/^https?:\/\//i.test(normalized)) {
+    normalized = `https://${normalized}`;
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(normalized);
+  } catch {
+    return null;
+  }
+
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+  const segments = parsed.pathname.split('/').filter(Boolean);
+  if (segments.length === 0) return null;
+
+  if (host === 'youtube.com' || host === 'youtu.be') {
+    const first = decodeURIComponent(segments[0]);
+    if (first === 'channel' && segments[1]) {
+      const ucId = decodeURIComponent(segments[1]);
+      return {
+        platform: 'youtube',
+        channelId: ucId,
+        username: ucId,
+        displayName: ucId,
+        channelUrl: `https://www.youtube.com/channel/${ucId}`,
+      };
+    }
+    if ((first === 'c' || first === 'user') && segments[1]) {
+      const slug = decodeURIComponent(segments[1]).replace(/^@+/, '');
+      return {
+        platform: 'youtube',
+        channelId: null,
+        username: slug,
+        displayName: slug,
+        channelUrl: `https://www.youtube.com/${first}/${encodeURIComponent(slug)}`,
+      };
+    }
+    const clean = first.replace(/^@+/, '');
+    if (!clean) return null;
+    return {
+      platform: 'youtube',
+      channelId: null,
+      username: clean,
+      displayName: clean,
+      channelUrl: `https://www.youtube.com/@${encodeURIComponent(clean)}`,
+    };
+  }
+
+  if (host === 'kick.com') {
+    const slug = decodeURIComponent(segments[0]).replace(/^@+/, '').toLowerCase();
+    if (!slug) return null;
+    return {
+      platform: 'kick',
+      channelId: null,
+      username: slug,
+      displayName: slug,
+      channelUrl: `https://kick.com/${encodeURIComponent(slug)}`,
+    };
+  }
+
+  if (host === 'twitch.tv' || host === 'clips.twitch.tv') {
+    const slug = decodeURIComponent(segments[0]).replace(/^@+/, '').toLowerCase();
+    if (!slug) return null;
+    return {
+      platform: 'twitch',
+      channelId: null,
+      username: slug,
+      displayName: slug,
+      channelUrl: `https://www.twitch.tv/${encodeURIComponent(slug)}`,
+    };
+  }
+
+  return null;
+};
+
+export const createManualTipMapping = (alias, resolvedOrUrl) => {
+  const parsed =
+    typeof resolvedOrUrl === 'string'
+      ? parseViewerChannelUrlInput(resolvedOrUrl)
+      : resolvedOrUrl;
+  if (!parsed || !alias?.trim()) return null;
+
+  const syntheticViewer = {
+    platform: parsed.platform || 'youtube',
+    authorExternalChannelId: parsed.channelId || null,
+    userId: parsed.channelId || null,
+    username: parsed.username || parsed.displayName || 'viewer',
+    displayName: parsed.displayName || parsed.username || 'Viewer',
+    avatarUrl: parsed.avatarUrl || null,
+    channelUrl: parsed.channelUrl || buildViewerChannelUrl(parsed),
+  };
+
+  return upsertTipUserMapping(alias, syntheticViewer);
 };
 
 /**
@@ -355,13 +694,16 @@ export const refreshMappedProfileFromLiveChat = (profile, recentMessages = [], a
     updatedProfile.avatarUrl !== profile.avatarUrl ||
     updatedProfile.displayName !== profile.displayName ||
     updatedProfile.username !== profile.username ||
+    updatedProfile.userId !== profile.userId ||
     updatedProfile.youtubeRank !== profile.youtubeRank
   ) {
+    updatedProfile.channelUrl = updatedProfile.channelUrl || buildViewerChannelUrl(updatedProfile);
     const list = getTipUserMappings();
     const idx = list.findIndex((p) => p.profileKey === profile.profileKey);
     if (idx !== -1) {
       list[idx] = { ...list[idx], ...updatedProfile };
       saveTipUserMappings(list);
+      syncUpsertCloudProfile(list[idx]);
     }
   }
 

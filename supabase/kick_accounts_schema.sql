@@ -1,13 +1,8 @@
--- SQL Migration Script: Rebuild public.Kick table to link directly with public.users
--- Run this script in your Supabase SQL Editor: https://supabase.com/dashboard/project/_/sql/new
+-- SQL Migration Script: public."Kick" table in Multi Chat App DB (ashezgjtjmtdchkrcuyx)
+-- Linked directly to synced public.users_data(id) with strict auth.uid() RLS
 
--- 1. Drop existing Kick tables
-DROP TABLE IF EXISTS public."Kick" CASCADE;
-DROP TABLE IF EXISTS public.kick_accounts CASCADE;
-
--- 2. Create public.Kick table linked directly to public.users ID
-CREATE TABLE public."Kick" (
-    id UUID PRIMARY KEY REFERENCES public.users(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS public."Kick" (
+    id UUID PRIMARY KEY REFERENCES public.users_data(id) ON DELETE CASCADE,
     email TEXT,
     username TEXT UNIQUE,
     channel_id TEXT,
@@ -21,15 +16,32 @@ CREATE TABLE public."Kick" (
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- 3. Create fast lookup indexes
-CREATE INDEX idx_kick_email ON public."Kick"(email);
-CREATE INDEX idx_kick_username ON public."Kick"(username);
+CREATE INDEX IF NOT EXISTS idx_kick_email ON public."Kick"(email);
+CREATE INDEX IF NOT EXISTS idx_kick_username ON public."Kick"(username);
 
--- 4. Enable Row Level Security (RLS) & Add Public Policies
 ALTER TABLE public."Kick" ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Allow public read/write on Kick" ON public."Kick";
-CREATE POLICY "Allow public read/write on Kick" ON public."Kick"
-    FOR ALL
-    USING (true)
-    WITH CHECK (true);
+DROP POLICY IF EXISTS "Users can view own Kick row" ON public."Kick";
+CREATE POLICY "Users can view own Kick row" ON public."Kick"
+    FOR SELECT TO authenticated
+    USING ((select auth.uid()) = id);
+
+DROP POLICY IF EXISTS "Users can insert own Kick row" ON public."Kick";
+CREATE POLICY "Users can insert own Kick row" ON public."Kick"
+    FOR INSERT TO authenticated
+    WITH CHECK ((select auth.uid()) = id);
+
+DROP POLICY IF EXISTS "Users can update own Kick row" ON public."Kick";
+CREATE POLICY "Users can update own Kick row" ON public."Kick"
+    FOR UPDATE TO authenticated
+    USING ((select auth.uid()) = id)
+    WITH CHECK ((select auth.uid()) = id);
+
+DROP POLICY IF EXISTS "Users can delete own Kick row" ON public."Kick";
+CREATE POLICY "Users can delete own Kick row" ON public."Kick"
+    FOR DELETE TO authenticated
+    USING ((select auth.uid()) = id);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public."Kick" TO authenticated;
+GRANT ALL ON TABLE public."Kick" TO service_role;

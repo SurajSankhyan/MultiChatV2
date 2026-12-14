@@ -669,37 +669,61 @@ export default function ChatDashboard({
     return () => clearTimeout(timer);
   }, [pendingTipUndo]);
 
+  const overlayRoomKey = React.useMemo(() => {
+    if (user?.id) return String(user.id).trim();
+    if (typeof window !== 'undefined') {
+      try {
+        const storedId = JSON.parse(localStorage.getItem('prochat_user') || '{}')?.id;
+        if (storedId) return String(storedId).trim();
+      } catch {}
+    }
+    return 'default';
+  }, [user?.id]);
+
+  const overlayBcName = `multichat_highlight_overlay:${overlayRoomKey}`;
+  const overlayStorageKey = `multichat_active_highlight_event:${overlayRoomKey}`;
+  const overlayApiUrl = `/api/overlay/highlight?key=${encodeURIComponent(overlayRoomKey)}`;
+
   const broadcastChannelRef = useRef(null);
   const supabaseChannelRef = useRef(null);
 
   useEffect(() => {
     try {
-      broadcastChannelRef.current = new BroadcastChannel('multichat_highlight_overlay');
+      broadcastChannelRef.current = new BroadcastChannel(overlayBcName);
     } catch (e) {}
 
+    let isCurrent = true;
+    let activeChan = null;
     try {
-      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-      if (supabaseUrl && supabaseKey) {
-        import('@/utils/supabase/client').then(({ createClient }) => {
-          const supabase = createClient();
-          const channel = supabase.channel('multichat_highlight_overlay', {
-            config: { broadcast: { self: true } }
-          });
-          channel.subscribe((status) => {
-            if (status === 'SUBSCRIBED') {
-              supabaseChannelRef.current = channel;
-            }
-          });
-        }).catch(() => {});
-      }
+      import('@/utils/supabase/client').then(({ createClient }) => {
+        if (!isCurrent) return;
+        const supabase = createClient();
+        const channel = supabase.channel(overlayBcName, {
+          config: { broadcast: { self: true } }
+        });
+        activeChan = channel;
+        channel.subscribe((status) => {
+          if (status === 'SUBSCRIBED' && isCurrent) {
+            supabaseChannelRef.current = channel;
+          }
+        });
+      }).catch(() => {});
     } catch (e) {}
 
     return () => {
-      if (broadcastChannelRef.current) broadcastChannelRef.current.close();
-      if (supabaseChannelRef.current) supabaseChannelRef.current.unsubscribe();
+      isCurrent = false;
+      if (broadcastChannelRef.current) {
+        broadcastChannelRef.current.close();
+        broadcastChannelRef.current = null;
+      }
+      if (supabaseChannelRef.current) {
+        supabaseChannelRef.current.unsubscribe();
+        supabaseChannelRef.current = null;
+      } else if (activeChan) {
+        activeChan.unsubscribe();
+      }
     };
-  }, []);
+  }, [overlayBcName]);
 
   const dashboardMountedAtRef = useRef(Date.now());
   const autoHighlightedIdsRef = useRef(new Set());
@@ -736,10 +760,10 @@ export default function ChatDashboard({
         }
       } catch (e) {}
       try {
-        fetch('/api/overlay/highlight', {
+        fetch(overlayApiUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ command: 'config', overlayConfig })
+          body: JSON.stringify({ command: 'config', overlayConfig, key: overlayRoomKey })
         }).catch(() => {});
       } catch (e) {}
       if (supabaseChannelRef.current) {
@@ -784,14 +808,14 @@ export default function ChatDashboard({
       if (broadcastChannelRef.current) {
         broadcastChannelRef.current.postMessage({ command: 'hide', eventId });
       }
-      localStorage.setItem('multichat_active_highlight_event', JSON.stringify({ command: 'hide', eventId, timestamp: Date.now() }));
+      localStorage.setItem(overlayStorageKey, JSON.stringify({ command: 'hide', eventId, timestamp: Date.now() }));
     } catch (e) {}
 
     try {
-      fetch('/api/overlay/highlight', {
+      fetch(overlayApiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ command: 'hide', eventId })
+        body: JSON.stringify({ command: 'hide', eventId, key: overlayRoomKey })
       }).catch(() => {});
     } catch (e) {}
 
@@ -804,7 +828,7 @@ export default function ChatDashboard({
         }).catch(() => {});
       } catch (e) {}
     }
-  }, []);
+  }, [overlayApiUrl, overlayRoomKey, overlayStorageKey]);
 
   const handleHighlightMessage = useCallback((msg, options = {}) => {
     if (!msg) return;
@@ -1034,19 +1058,19 @@ export default function ChatDashboard({
 
     setActiveHighlightId(msg.id);
 
-    // Send to local BroadcastChannel, localStorage, server API (for OBS), and Supabase Realtime
+    // Send to isolated per-user BroadcastChannel, localStorage, server API (for OBS), and Supabase Realtime
     try {
       if (broadcastChannelRef.current) {
         broadcastChannelRef.current.postMessage({ command: 'show', eventId, data: payload, overlayConfig });
       }
-      localStorage.setItem('multichat_active_highlight_event', JSON.stringify({ command: 'show', eventId, data: payload, overlayConfig, timestamp: Date.now() }));
+      localStorage.setItem(overlayStorageKey, JSON.stringify({ command: 'show', eventId, data: payload, overlayConfig, timestamp: Date.now() }));
     } catch (e) {}
 
     try {
-      fetch('/api/overlay/highlight', {
+      fetch(overlayApiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ command: 'show', eventId, data: payload, overlayConfig })
+        body: JSON.stringify({ command: 'show', eventId, data: payload, overlayConfig, key: overlayRoomKey })
       }).catch(() => {});
     } catch (e) {}
 
@@ -1064,7 +1088,10 @@ export default function ChatDashboard({
     heldSuper,
     settings,
     buildHighlightOverlayConfig,
-    handleHideHighlight
+    handleHideHighlight,
+    overlayApiUrl,
+    overlayRoomKey,
+    overlayStorageKey
   ]);
 
   // Global ESC key: closes overlay + queue (and reverts any <60s newly-saved tip link back into remap mode)

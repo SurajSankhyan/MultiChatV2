@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ChevronRight, LogIn, Menu, X } from 'lucide-react';
-import { createClient } from '@/utils/supabase/client';
+import { createAuthClient, signOutAll } from '@/utils/supabase/client';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import {
   HeaderUtilityCluster,
@@ -31,7 +31,7 @@ export function LandingNav() {
 
   const pathname = usePathname();
   const router = useRouter();
-  const supabase = useMemo(() => createClient(), []);
+  const supabase = useMemo(() => createAuthClient(), []);
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -89,7 +89,7 @@ export function LandingNav() {
   }, [supabase]);
 
   const handleLogout = async () => {
-    await supabase.auth.signOut();
+    await signOutAll();
     setUser(null);
     setMobileMenuOpen(false);
     router.refresh();

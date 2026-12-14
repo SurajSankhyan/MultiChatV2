@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
-import { createServerClient, type CookieOptions } from '@supabase/ssr';
+import { createAuthClient } from '@/utils/supabase/server';
 import crypto from 'crypto';
 
 function base64UrlEncode(buffer: Buffer): string {
@@ -31,20 +30,8 @@ export async function GET(request: Request) {
   const queryUserId = url.searchParams.get('user_id') || '';
   const queryEmail = url.searchParams.get('email') || '';
 
-  const cookieStore = await cookies();
-  const supabaseServer = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://bwwdzkhtnaepamsfivds.supabase.co',
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ3d2R6a2h0bmFlcGFtc2ZpdmRzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI4MzUxNjMsImV4cCI6MjA5ODQxMTE2M30.60vipeZzzdplww-8fuRD_LYvQ-2oawfNm-kx2ur3So0',
-    {
-      cookies: {
-        get(name: string) { return cookieStore.get(name)?.value; },
-        set(name: string, value: string, options: CookieOptions) { cookieStore.set({ name, value, ...options }); },
-        remove(name: string, options: CookieOptions) { cookieStore.set({ name, value: '', ...options }); }
-      }
-    }
-  );
-
-  const { data: { user } } = await supabaseServer.auth.getUser();
+  const authSupabase = await createAuthClient();
+  const { data: { user } } = await authSupabase.auth.getUser();
 
   const userIdToSave = user?.id || queryUserId;
   const userEmailToSave = user?.email || queryEmail;

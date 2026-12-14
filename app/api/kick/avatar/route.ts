@@ -1,10 +1,13 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createClient as createAppServerClient } from '@/utils/supabase/server';
+import { asSupabase as serviceFallbackSupabase } from '@/lib/supabase';
 import { KICK_DEFAULT_AVATARS } from '@/lib/kickDefaultAvatars';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://bwwdzkhtnaepamsfivds.supabase.co';
-const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ3d2R6a2h0bmFlcGFtc2ZpdmRzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI4MzUxNjMsImV4cCI6MjA5ODQxMTE2M30.60vipeZzzdplww-8fuRD_LYvQ-2oawfNm-kx2ur3So0';
-const supabase = createClient(supabaseUrl, supabaseKey);
+async function getServerKickClient() {
+  return process.env.SUPABASE_SERVICE_ROLE_KEY
+    ? serviceFallbackSupabase
+    : await createAppServerClient();
+}
 
 const avatarCache = new Map<string, { buffer: ArrayBuffer; contentType: string; timestamp: number }>();
 const userAvatarUrlCache = new Map<string, string>(); // username/userId -> files.kick.com URL
@@ -41,6 +44,7 @@ function getDefaultWebpBuffer(username: string | null, userId: string | null, or
 
 async function getValidKickToken(): Promise<string | null> {
   try {
+    const supabase = await getServerKickClient();
     const { data } = await supabase.from('Kick').select('*').order('updated_at', { ascending: false }).limit(1);
     if (!data || data.length === 0) return null;
     const row = data[0];

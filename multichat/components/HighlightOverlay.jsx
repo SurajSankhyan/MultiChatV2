@@ -1254,8 +1254,18 @@ export default function HighlightOverlay({ previewData = null }) {
     }
   }, [previewData]);
 
-  // Set up BroadcastChannel, Storage Listener, Supabase Realtime, and Server API Polling for reliable OBS sync
+  // Set up BroadcastChannel, Storage Listener, Supabase Realtime, and Server API Polling for isolated per-user OBS sync
   useEffect(() => {
+    const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
+    let fallbackStoredUserId = '';
+    try {
+      fallbackStoredUserId = JSON.parse(localStorage.getItem('prochat_user') || '{}')?.id || '';
+    } catch {}
+    const overlayRoomKey = (searchParams.get('key') || searchParams.get('uid') || searchParams.get('room') || fallbackStoredUserId || 'default').trim() || 'default';
+    const bcChannelName = `multichat_highlight_overlay:${overlayRoomKey}`;
+    const storageEventKey = `multichat_active_highlight_event:${overlayRoomKey}`;
+    const apiEndpoint = `/api/overlay/highlight?key=${encodeURIComponent(overlayRoomKey)}`;
+
     let isSubscribed = true;
     let bc = null;
     let supabaseChannel = null;
@@ -1276,7 +1286,7 @@ export default function HighlightOverlay({ previewData = null }) {
     };
 
     try {
-      bc = new BroadcastChannel('multichat_highlight_overlay');
+      bc = new BroadcastChannel(bcChannelName);
       bc.onmessage = (event) => {
         handleIncomingEvent(event.data);
       };
@@ -1284,10 +1294,10 @@ export default function HighlightOverlay({ previewData = null }) {
       console.warn("BroadcastChannel not supported", e);
     }
 
-    // Poll local server endpoint with sequence cursor so standalone OBS receives every stacked Superchat cleanly
+    // Poll local server endpoint with sequence cursor & user room key so standalone OBS receives every stacked Superchat cleanly
     const pollServerOverlayState = async () => {
       try {
-        const res = await fetch(`/api/overlay/highlight?sinceSeq=${lastSeqRef.current}`, { cache: 'no-store' });
+        const res = await fetch(`${apiEndpoint}&sinceSeq=${lastSeqRef.current}`, { cache: 'no-store' });
         if (!res.ok || !isSubscribed) return;
         const json = await res.json();
         if (!json?.success || !isSubscribed) return;
@@ -1391,30 +1401,26 @@ export default function HighlightOverlay({ previewData = null }) {
     pollServerOverlayState();
     pollInterval = setInterval(pollServerOverlayState, 500);
 
-    // Connect to Supabase Realtime WebSocket for cross-device syncing
+    // Connect to MultiChat App Supabase Realtime WebSocket scoped per user room key
     try {
-      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-      if (supabaseUrl && supabaseKey) {
-        import('@/utils/supabase/client').then(({ createClient }) => {
-          if (!isSubscribed) return;
-          const supabase = createClient();
-          supabaseChannel = supabase.channel('multichat_highlight_overlay', {
-            config: { broadcast: { self: true } }
-          });
-          supabaseChannel
-            .on('broadcast', { event: 'highlight' }, (payload) => {
-              if (!isSubscribed) return;
-              const msg = payload?.payload || payload || {};
-              handleIncomingEvent(msg);
-            })
-            .subscribe();
-        }).catch(() => {});
-      }
+      import('@/utils/supabase/client').then(({ createClient }) => {
+        if (!isSubscribed) return;
+        const supabase = createClient();
+        supabaseChannel = supabase.channel(bcChannelName, {
+          config: { broadcast: { self: true } }
+        });
+        supabaseChannel
+          .on('broadcast', { event: 'highlight' }, (payload) => {
+            if (!isSubscribed) return;
+            const msg = payload?.payload || payload || {};
+            handleIncomingEvent(msg);
+          })
+          .subscribe();
+      }).catch(() => {});
     } catch (e) {}
 
     const handleStorage = (e) => {
-      if (e.key === 'multichat_active_highlight_event') {
+      if (e.key === storageEventKey) {
         try {
           const payload = JSON.parse(e.newValue);
           handleIncomingEvent(payload);
@@ -1431,7 +1437,7 @@ export default function HighlightOverlay({ previewData = null }) {
 
     // Check if there was a recent highlight dispatched in the last 8 seconds
     try {
-      const stored = localStorage.getItem('multichat_active_highlight_event');
+      const stored = localStorage.getItem(storageEventKey);
       if (stored) {
         const payload = JSON.parse(stored);
         if (payload?.overlayConfig) applyOverlayConfig(payload.overlayConfig);
@@ -1448,13 +1454,13 @@ export default function HighlightOverlay({ previewData = null }) {
         hideHighlight(localHideId);
         try {
           if (bc) bc.postMessage({ command: 'hide', eventId: localHideId });
-          localStorage.setItem('multichat_active_highlight_event', JSON.stringify({ command: 'hide', eventId: localHideId, timestamp: Date.now() }));
+          localStorage.setItem(storageEventKey, JSON.stringify({ command: 'hide', eventId: localHideId, timestamp: Date.now() }));
         } catch (err) {}
         try {
-          fetch('/api/overlay/highlight', {
+          fetch(apiEndpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ command: 'hide', eventId: localHideId })
+            body: JSON.stringify({ command: 'hide', eventId: localHideId, key: overlayRoomKey })
           }).catch(() => {});
         } catch (err) {}
       }

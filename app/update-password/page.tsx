@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic';
 
 import React, { useState, useEffect, Suspense, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import { createClient } from '@/utils/supabase/client';
+import { createAuthClient, signOutAll } from '@/utils/supabase/client';
 import { Lock, ArrowRight, Loader2, Eye, EyeOff, CheckCircle2 } from 'lucide-react';
 import ParticlesComponent from '@/components/ui/particles-bg';
 import { GeometricLoader } from '@/components/ui/GeometricLoader';
@@ -14,7 +14,7 @@ import '../login/style.css';
 
 function UpdatePasswordForm() {
   const router = useRouter();
-  const supabase = useMemo(() => createClient(), []);
+  const supabase = useMemo(() => createAuthClient(), []);
 
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -63,7 +63,7 @@ function UpdatePasswordForm() {
       setSuccess(true);
       setLoading(false);
       setTimeout(async () => {
-        await supabase.auth.signOut();
+        await signOutAll();
         router.push('/login');
       }, 2800);
     }

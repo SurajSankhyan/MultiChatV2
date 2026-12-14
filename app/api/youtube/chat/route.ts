@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 import { NextResponse } from 'next/server';
-import { hwSupabase, asSupabase } from '@/lib/supabase';
+import { asSupabase } from '@/lib/supabase';
 
 
 const globalRecentTimeouts = new Map<string, { durationSeconds: number, durationStr: string, modUser?: string, timestamp: number }>();
@@ -74,35 +74,7 @@ export async function POST(request: Request) {
       console.warn('[YouTube API Route] Error querying Youtube table in asSupabase:', e);
     }
 
-    // 1b. Fallback check on hwSupabase profiles
-    if (!accountData) {
-      try {
-        let profQuery = hwSupabase.from('profiles').select('*');
-        const userConditions: string[] = [];
-        if (userId) userConditions.push(`id.eq.${userId}`);
-        if (userEmail) userConditions.push(`email.eq.${userEmail}`);
-
-        if (userConditions.length > 0) {
-          profQuery = profQuery.or(userConditions.join(','));
-        }
-        const { data: profList, error: profErr } = await profQuery;
-        if (!profErr && Array.isArray(profList) && profList.length > 0) {
-          const bestRow = profList.find((p: any) => p.youtube_cookie || p.youtube_refresh_token || p.refresh_token) || profList[0];
-          accountData = {
-            user_id: bestRow.id,
-            channel_id: bestRow.channel_id,
-            custom_handle: bestRow.custom_handle,
-            channel_name: bestRow.channel_name,
-            avatar_url: bestRow.avatar_url,
-            youtube_cookie: bestRow.youtube_cookie,
-            refresh_token: bestRow.youtube_cookie || bestRow.youtube_refresh_token || bestRow.refresh_token,
-            access_token: bestRow.access_token
-          };
-        }
-      } catch (e) {
-        console.warn('[YouTube API Route] Error querying profiles table in hwSupabase:', e);
-      }
-    }
+    // 1b. Legacy profiles fallback removed (Youtube table on ashezgjtjmtdchkrcuyx is authoritative synced source)
 
     if (!accountData || (!accountData.refresh_token && !accountData.youtube_cookie)) {
       try {
