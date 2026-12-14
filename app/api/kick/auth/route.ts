@@ -11,10 +11,12 @@ function base64UrlEncode(buffer: Buffer): string {
 
 function getCanonicalOrigin(request: Request): string {
   const forwardedHost = request.headers.get('x-forwarded-host') || request.headers.get('host');
-  const forwardedProto = request.headers.get('x-forwarded-proto') || 'https';
+  const rawProto = request.headers.get('x-forwarded-proto') || '';
   if (forwardedHost) {
     const host = forwardedHost.split(',')[0].trim();
-    return `${forwardedProto}://${host}`;
+    const isLocal = host.startsWith('localhost') || host.startsWith('127.');
+    const proto = rawProto ? rawProto.split(',')[0].trim() : isLocal ? 'http' : 'https';
+    return `${proto}://${host}`;
   }
 
   const url = new URL(request.url);
@@ -62,7 +64,7 @@ export async function GET(request: Request) {
     ? NextResponse.json({ success: true, url: authUrl })
     : NextResponse.redirect(authUrl);
 
-  const cookieOptions = { httpOnly: true, path: '/', maxAge: 600, sameSite: 'lax' as const, secure: true };
+  const cookieOptions = { httpOnly: true, path: '/', maxAge: 600, sameSite: 'lax' as const, secure: process.env.NODE_ENV === 'production' };
 
   // Store state, codeVerifier, user_id, and email in HTTP-only cookies
   response.cookies.set('kick_oauth_state', state, cookieOptions);

@@ -800,8 +800,8 @@ export const refreshMappedProfileFromLiveChat = (profile, recentMessages = [], a
     };
   } else if (avatarCache) {
     const cachedAvatar =
-      (targetUser ? avatarCache.get(targetUser) : null) ||
-      (targetDisplay ? avatarCache.get(targetDisplay) : null);
+      (targetUser ? avatarCache.get(`${targetPlatform}:${targetUser}`) || avatarCache.get(targetUser) : null) ||
+      (targetDisplay ? avatarCache.get(`${targetPlatform}:${targetDisplay}`) || avatarCache.get(targetDisplay) : null);
     if (cachedAvatar && cachedAvatar !== updatedProfile.avatarUrl) {
       updatedProfile = {
         ...updatedProfile,

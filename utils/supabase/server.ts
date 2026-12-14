@@ -38,23 +38,24 @@ export async function createClient(explicitMultiChatToken?: string | null): Prom
   const cookieStore = await cookies();
   let token = explicitMultiChatToken ?? cookieStore.get(MULTICHAT_TOKEN_COOKIE)?.value ?? null;
 
-  if (!isMultiChatTokenValid(token)) {
-    const authClient = await createAuthClient();
-    const {
-      data: { user },
-    } = await authClient.auth.getUser();
+  const authClient = await createAuthClient();
+  const {
+    data: { user },
+  } = await authClient.auth.getUser();
+
+  if (user && !isMultiChatTokenValid(token, user.id)) {
     const {
       data: { session },
     } = await authClient.auth.getSession();
 
-    if (user && session?.access_token) {
-      if (!isMultiChatTokenValid(token, user.id)) {
-        const swapped = await exchangeCentralTokenForMultiChat(session.access_token);
-        token = swapped?.access_token ?? null;
-      }
+    if (session?.access_token) {
+      const swapped = await exchangeCentralTokenForMultiChat(session.access_token);
+      token = swapped?.access_token ?? null;
     } else {
       token = null;
     }
+  } else if (!user && !explicitMultiChatToken) {
+    token = null;
   }
 
   return createSupabaseClient(MULTICHAT_SUPABASE_URL, MULTICHAT_SUPABASE_KEY, {

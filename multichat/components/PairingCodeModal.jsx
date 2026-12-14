@@ -48,15 +48,19 @@ export default function PairingCodeModal({ isOpen, onClose, userEmail = '', onCo
         .eq('email', userEmail)
         .select();
 
-      // If no existing row matched by email, insert a new row
+      // If no existing row matched by email, upsert by authenticated user ID
       if (!error && (!data || data.length === 0)) {
-        await authSupabase
-          .from('Youtube')
-          .insert({
-            email: userEmail,
-            pairing_code: code,
-            code_expires_at: expiresAt
-          });
+        const { data: { session } } = await authSupabase.auth.getSession();
+        if (session?.user?.id) {
+          await authSupabase
+            .from('Youtube')
+            .upsert({
+              id: session.user.id,
+              email: userEmail,
+              pairing_code: code,
+              code_expires_at: expiresAt
+            }, { onConflict: 'id' });
+        }
       }
 
       setPairingCode(code);
@@ -122,7 +126,7 @@ export default function PairingCodeModal({ isOpen, onClose, userEmail = '', onCo
 
         const { data, error } = await appSupabase
           .from('Youtube')
-          .select('custom_handle, channel_name, avatar_url, subscribers, total_views, youtube_cookie, youtube_refresh_token')
+          .select('channel_id, custom_handle, channel_name, avatar_url, subscribers, total_views, youtube_cookie, youtube_refresh_token')
           .eq('email', userEmail)
           .maybeSingle();
 

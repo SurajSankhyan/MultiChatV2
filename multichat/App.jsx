@@ -94,10 +94,20 @@ class DashboardErrorBoundary extends React.Component {
 
 export default function App({ logout }) {
   const [toast, setToast] = useState({ open: false, title: '', message: '', variant: 'info' });
+  const toastTimerRef = useRef(null);
   const showToast = React.useCallback((title, message, variant = 'info') => {
     setToast({ open: true, title, message, variant });
-    setTimeout(() => setToast((prev) => ({ ...prev, open: false })), 4000);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast((prev) => ({ ...prev, open: false })), 4000);
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const [initialOpenSettings, setInitialOpenSettings] = useState(false);
 
   const modeDemo = IS_TEST_MODE;
   const [page, setPage] = useState(() => {
@@ -228,7 +238,7 @@ export default function App({ logout }) {
       }
 
       if (path.includes('preferences') || path.includes('settings') || params.get('openSettings') === 'true' || params.get('settings') === 'true' || hash.includes('preferences') || hash.includes('settings')) {
-        setIsSettingsOpen(true);
+        setInitialOpenSettings(true);
       }
     };
 
@@ -840,6 +850,7 @@ export default function App({ logout }) {
             messages={messages}
             setMessages={setMessages}
             modeDemo={modeDemo}
+            initialOpenSettings={initialOpenSettings}
           />
         );
     }

@@ -31,17 +31,15 @@ export function PerformanceRuntime() {
     window.addEventListener('scroll', onScroll, { passive: true, capture: true });
 
     const syncVisibility = () => {
+      if (window.location.pathname.startsWith('/overlay')) {
+        html.classList.remove('tab-hidden');
+        return;
+      }
       html.classList.toggle('tab-hidden', document.hidden);
-    };
-    const onWindowBlur = () => html.classList.add('tab-hidden');
-    const onWindowFocus = () => {
-      if (!document.hidden) html.classList.remove('tab-hidden');
     };
 
     syncVisibility();
     document.addEventListener('visibilitychange', syncVisibility);
-    window.addEventListener('blur', onWindowBlur, { passive: true });
-    window.addEventListener('focus', onWindowFocus, { passive: true });
 
     const wakeFromIdle = () => {
       if (html.classList.contains('is-idle')) {
@@ -101,8 +99,6 @@ export function PerformanceRuntime() {
       window.removeEventListener('scroll', wakeFromIdle, true);
       window.removeEventListener('pointerdown', wakeFromIdle);
       window.removeEventListener('keydown', wakeFromIdle);
-      window.removeEventListener('blur', onWindowBlur);
-      window.removeEventListener('focus', onWindowFocus);
       document.removeEventListener('visibilitychange', syncVisibility);
       if (scrollTimer !== null) window.clearTimeout(scrollTimer);
       if (idleTimer !== null) window.clearTimeout(idleTimer);

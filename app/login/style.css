@@ -522,11 +522,11 @@
 /* ============================================================
    Custom Country Select Dropdown (Obsidian Monochrome)
    ============================================================ */
-.field-wrapper.select-field {
+.auth-page-container .field-wrapper.select-field {
     z-index: 50;
 }
 
-.custom-dropdown-trigger {
+.auth-page-container .custom-dropdown-trigger {
     width: 100%;
     height: 100%;
     background: rgba(255, 255, 255, 0.03);
@@ -546,25 +546,25 @@
     user-select: none;
 }
 
-.custom-dropdown-trigger:hover,
-.custom-dropdown-trigger.has-value,
-.custom-dropdown-trigger.active {
+.auth-page-container .custom-dropdown-trigger:hover,
+.auth-page-container .custom-dropdown-trigger.has-value,
+.auth-page-container .custom-dropdown-trigger.active {
     border: 1px solid rgba(255, 255, 255, 0.32);
     background: rgba(255, 255, 255, 0.06);
     box-shadow: 0 0 20px rgba(255, 255, 255, 0.04);
 }
 
-.custom-dropdown-trigger .input-icon {
+.auth-page-container .custom-dropdown-trigger .input-icon {
     left: 16px;
     right: auto;
 }
 
-.custom-dropdown-trigger.has-value .input-icon,
-.custom-dropdown-trigger.active .input-icon {
+.auth-page-container .custom-dropdown-trigger.has-value .input-icon,
+.auth-page-container .custom-dropdown-trigger.active .input-icon {
     color: #ffffff;
 }
 
-.custom-dropdown-trigger .chevron-icon {
+.auth-page-container .custom-dropdown-trigger .chevron-icon {
     position: absolute;
     right: 16px;
     top: 50%;
@@ -572,7 +572,7 @@
     color: #71717a;
 }
 
-.custom-dropdown-trigger .dropdown-label {
+.auth-page-container .custom-dropdown-trigger .dropdown-label {
     position: absolute;
     top: 50%;
     left: 45px;
@@ -583,8 +583,8 @@
     pointer-events: none;
 }
 
-.custom-dropdown-trigger.has-value .dropdown-label,
-.custom-dropdown-trigger.active .dropdown-label {
+.auth-page-container .custom-dropdown-trigger.has-value .dropdown-label,
+.auth-page-container .custom-dropdown-trigger.active .dropdown-label {
     top: 13px;
     font-size: 9px;
     color: #ffffff;
@@ -593,7 +593,7 @@
     letter-spacing: 0.5px;
 }
 
-.custom-dropdown-trigger .dropdown-value {
+.auth-page-container .custom-dropdown-trigger .dropdown-value {
     margin-top: 10px;
     display: block;
     font-size: 15px;
@@ -603,7 +603,7 @@
     text-overflow: ellipsis;
 }
 
-.custom-dropdown-popover {
+.auth-page-container .custom-dropdown-popover {
     position: absolute;
     top: calc(100% + 8px);
     left: 0;
@@ -619,12 +619,12 @@
     gap: 8px;
 }
 
-.custom-dropdown-popover .search-wrapper {
+.auth-page-container .custom-dropdown-popover .search-wrapper {
     width: 100%;
     position: relative;
 }
 
-.custom-dropdown-popover .search-wrapper input {
+.auth-page-container .custom-dropdown-popover .search-wrapper input {
     width: 100%;
     height: 38px;
     background: rgba(255, 255, 255, 0.05);
@@ -637,12 +637,12 @@
     transition: all 0.2s ease;
 }
 
-.custom-dropdown-popover .search-wrapper input:focus {
+.auth-page-container .custom-dropdown-popover .search-wrapper input:focus {
     border: 1px solid rgba(255, 255, 255, 0.35);
     background: rgba(255, 255, 255, 0.08);
 }
 
-.dropdown-options-list {
+.auth-page-container .dropdown-options-list {
     max-height: 180px;
     overflow-y: auto;
     display: flex;
@@ -651,24 +651,24 @@
     padding-right: 4px;
 }
 
-.dropdown-options-list::-webkit-scrollbar {
+.auth-page-container .dropdown-options-list::-webkit-scrollbar {
     width: 4px;
 }
 
-.dropdown-options-list::-webkit-scrollbar-track {
+.auth-page-container .dropdown-options-list::-webkit-scrollbar-track {
     background: transparent;
 }
 
-.dropdown-options-list::-webkit-scrollbar-thumb {
+.auth-page-container .dropdown-options-list::-webkit-scrollbar-thumb {
     background: rgba(255, 255, 255, 0.15);
     border-radius: 10px;
 }
 
-.dropdown-options-list::-webkit-scrollbar-thumb:hover {
+.auth-page-container .dropdown-options-list::-webkit-scrollbar-thumb:hover {
     background: rgba(255, 255, 255, 0.35);
 }
 
-.dropdown-option-item {
+.auth-page-container .dropdown-option-item {
     padding: 10px 12px;
     border-radius: 8px;
     font-size: 13px;
@@ -679,18 +679,18 @@
     text-align: left;
 }
 
-.dropdown-option-item:hover {
+.auth-page-container .dropdown-option-item:hover {
     background: rgba(255, 255, 255, 0.08);
     color: #ffffff;
 }
 
-.dropdown-option-item.selected {
+.auth-page-container .dropdown-option-item.selected {
     background: rgba(255, 255, 255, 0.14);
     color: #ffffff;
     font-weight: 700;
 }
 
-.no-options-found {
+.auth-page-container .no-options-found {
     padding: 16px;
     text-align: center;
     font-size: 12px;

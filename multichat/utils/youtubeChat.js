@@ -1601,7 +1601,7 @@ export class YoutubeChatClient {
               if (pMeta.isLive === false) {
                 console.log(`YouTube client: channel ${pollKey} went offline (detected via InnerTube API).`);
                 this.onStatus(pollKey, 'offline', { startTime: null, viewers: 0, likes: 0, displayName: pollInstance.displayName });
-                this.leave(trimmedName);
+                this.leave(trimmedName, { emitDisconnected: false });
                 this.setupOfflinePoll(trimmedName, pollInstance.chatMode);
                 return;
               }
@@ -1632,7 +1632,7 @@ export class YoutubeChatClient {
               if (!currentVideoId) {
                 console.log(`YouTube client: channel ${pollKey} went offline during 30s poll.`);
                 this.onStatus(pollKey, 'offline', { startTime: null, viewers: 0, likes: 0, displayName: pollInstance.displayName });
-                this.leave(trimmedName);
+                this.leave(trimmedName, { emitDisconnected: false });
                 this.setupOfflinePoll(trimmedName, pollInstance.chatMode);
                 return;
               }
@@ -1669,14 +1669,16 @@ export class YoutubeChatClient {
     }
   }
 
-  leave(channelName) {
+  leave(channelName, { emitDisconnected = true } = {}) {
     const pollKey = (channelName || '').toLowerCase().replace(/^@+/, '').trim();
     const poll = this.activePolls.get(pollKey);
     if (poll) {
       if (poll.timeoutId) clearTimeout(poll.timeoutId);
       if (poll.viewerIntervalId) clearInterval(poll.viewerIntervalId);
       this.activePolls.delete(pollKey);
-      this.onStatus(pollKey, 'disconnected');
+      if (emitDisconnected) {
+        this.onStatus(pollKey, 'disconnected');
+      }
       console.log(`Stopped polling YouTube channel: ${pollKey}`);
     }
   }
@@ -1777,7 +1779,7 @@ export class YoutubeChatClient {
           if (contData.liveChatReplayContinuationData) {
             console.log(`YouTube client: stream ${channelName} has ended (switched to replay). Transitioning to offline.`);
             this.onStatus(channelName, 'offline');
-            this.leave(channelName);
+            this.leave(channelName, { emitDisconnected: false });
             this.setupOfflinePoll(channelName, poll.chatMode);
             return;
           }
@@ -2290,6 +2292,8 @@ export class YoutubeChatClient {
       let isSystemEvent = false;
       let eventType = ''; // 'donation' | 'subscription'
       let eventDetails = {};
+      let isGift = false;
+      let giftDetails = null;
       let text = '';
       const parts = [];
 
@@ -2800,8 +2804,7 @@ export class YoutubeChatClient {
       }
 
       // Check for Gift / Jewels item and images strictly on real gift events
-      let isGift = false;
-      let giftDetails = null;
+      isGift = Boolean(giftDetails || eventType === 'gift');
       const isExplicitGift = eventType === 'gift' || 
                              Boolean(renderer && (renderer.jewelsAmount || renderer.jewels || renderer.jewelAmount || renderer.rubies || (renderer.purchaseAmountText?.simpleText && /jewel/i.test(renderer.purchaseAmountText.simpleText)))) ||
                              Boolean(candidateHeader && (candidateHeader.jewelsAmount || candidateHeader.jewels || candidateHeader.jewelAmount || candidateHeader.rubies || (candidateHeader.purchaseAmountText?.simpleText && /jewel/i.test(candidateHeader.purchaseAmountText.simpleText)))) ||

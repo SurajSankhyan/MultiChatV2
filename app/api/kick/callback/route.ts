@@ -65,6 +65,10 @@ export async function GET(request: Request) {
     return NextResponse.redirect(`${canonicalOrigin}/dashboard#kick_error=No_code_provided`);
   }
 
+  if (savedState && state && savedState !== state) {
+    return NextResponse.redirect(`${canonicalOrigin}/dashboard#kick_error=Invalid_OAuth_state`);
+  }
+
   const clientId = process.env.KICK_CLIENT_ID || '';
   const clientSecret = process.env.KICK_CLIENT_SECRET || '';
   const redirectUri = process.env.KICK_REDIRECT_URI || `${canonicalOrigin}/api/kick/callback`;
@@ -163,14 +167,10 @@ export async function GET(request: Request) {
     if (!matchedUserId && authUser?.id) matchedUserId = authUser.id;
     const targetEmailClean = (authUser?.email || targetUserEmail || '').trim().toLowerCase();
 
-    if (!matchedUserId && targetEmailClean) {
-      matchedUserId = emailToUuid(targetEmailClean);
-    }
+    console.log(`[Kick OAuth Callback] Connected Kick account @${kickUsername} for ${targetEmailClean}. Saving to MultiChat Supabase Kick table...`);
 
-    console.log(`[Kick OAuth Callback] Connected Kick account @${kickUsername} (access: ${accessToken.slice(0, 10)}..., refresh: ${refreshToken.slice(0, 10)}...) for ${targetEmailClean}. Saving to MultiChat Supabase Kick table...`);
-
-    // Save to MultiChat Supabase public."Kick" table with onConflict id
-    if (matchedUserId || targetEmailClean) {
+    // Save to MultiChat Supabase public."Kick" table ONLY when tied to an authenticated user UUID
+    if (matchedUserId && /^[0-9a-f-]{36}$/i.test(matchedUserId)) {
       try {
         const kickPayload: any = {
           id: matchedUserId,
@@ -188,7 +188,6 @@ export async function GET(request: Request) {
         const { error: upsertErr } = await supabase.from('Kick').upsert(kickPayload, { onConflict: 'id' });
         if (upsertErr) {
           console.warn('[Kick OAuth Callback] Upsert note:', upsertErr.message);
-          await supabase.from('Kick').upsert(kickPayload, { onConflict: 'username' });
         } else {
           console.log(`[Kick OAuth Callback] Successfully upserted Kick row for ${targetEmailClean} with refresh token!`);
         }
@@ -197,22 +196,26 @@ export async function GET(request: Request) {
       }
     }
 
-    // Redirect back to dashboard passing connected state parameters, access token AND refresh token
-    const redirectUrl = new URL(`${canonicalOrigin}/dashboard`);
-    redirectUrl.searchParams.set('kick_connected', 'true');
-    redirectUrl.searchParams.set('kick_user', kickUsername);
-    redirectUrl.searchParams.set('kick_token', accessToken);
-    if (refreshToken) redirectUrl.searchParams.set('kick_refresh_token', refreshToken);
-    if (avatarUrl) redirectUrl.searchParams.set('avatar_url', avatarUrl);
-    if (targetEmailClean) redirectUrl.searchParams.set('email', targetEmailClean);
-    if (matchedUserId) redirectUrl.searchParams.set('user_id', matchedUserId);
+    // Pass tokens via URL fragment (#...) + cookies so tokens never leak in server/proxy URL query logs
+    const hashParams = new URLSearchParams();
+    hashParams.set('kick_connected', 'true');
+    hashParams.set('kick_user', kickUsername);
+    hashParams.set('kick_token', accessToken);
+    if (refreshToken) hashParams.set('kick_refresh_token', refreshToken);
+    if (avatarUrl) hashParams.set('avatar_url', avatarUrl);
 
-    const response = NextResponse.redirect(redirectUrl.toString());
-    response.cookies.set('prochat_kick_username', kickUsername, { path: '/', maxAge: 86400 * 30 });
-    response.cookies.set('prochat_kick_auth_token', accessToken, { path: '/', maxAge: 86400 * 30 });
-    if (refreshToken) response.cookies.set('prochat_kick_refresh_token', refreshToken, { path: '/', maxAge: 86400 * 30 });
-    if (targetEmailClean) response.cookies.set('kick_oauth_user_email', targetEmailClean, { path: '/', maxAge: 86400 * 30 });
-    if (matchedUserId) response.cookies.set('kick_oauth_user_id', matchedUserId, { path: '/', maxAge: 86400 * 30 });
+    const response = NextResponse.redirect(`${canonicalOrigin}/dashboard#${hashParams.toString()}`);
+    const clientCookieOpts = {
+      path: '/',
+      maxAge: 86400 * 30,
+      sameSite: 'lax' as const,
+      secure: process.env.NODE_ENV === 'production',
+    };
+    response.cookies.set('prochat_kick_username', kickUsername, clientCookieOpts);
+    response.cookies.set('prochat_kick_auth_token', accessToken, clientCookieOpts);
+    if (refreshToken) response.cookies.set('prochat_kick_refresh_token', refreshToken, clientCookieOpts);
+    if (targetEmailClean) response.cookies.set('kick_oauth_user_email', targetEmailClean, clientCookieOpts);
+    if (matchedUserId) response.cookies.set('kick_oauth_user_id', matchedUserId, clientCookieOpts);
     return response;
 
   } catch (err: any) {

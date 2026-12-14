@@ -96,16 +96,21 @@ const getDefaultAvatar = (platform, username, id) => {
 const resolveMessageAvatar = (msg, user) => {
   if (msg._resolvedAvatar) return msg._resolvedAvatar;
 
+  const cleanPlatform = (msg.platform || 'youtube').toLowerCase();
   const cleanUser = (msg.username || '').toLowerCase().replace(/^@+/, '').trim();
   const cleanDisplay = (msg.displayName || '').toLowerCase().replace(/^@+/, '').trim();
+  const getPlatformCachedAvatar = (name) => {
+    if (!name) return null;
+    return GLOBAL_AVATAR_CACHE.get(`${cleanPlatform}:${name}`) || GLOBAL_AVATAR_CACHE.get(name) || null;
+  };
   const creatorUser = (user?.username || '').toLowerCase().replace(/^@+/, '').trim();
   const creatorAvatar = user?.avatarUrl || (typeof user?.avatar === 'string' && user?.avatar.startsWith('http') ? user.avatar : null);
   const isCreatorUser = Boolean(cleanUser && creatorUser && (cleanUser === creatorUser));
 
   let avatarUrl = null;
   if (msg.platform === 'kick') {
-    const cached = (cleanUser ? GLOBAL_AVATAR_CACHE.get(cleanUser) : null) || 
-                   (cleanDisplay ? GLOBAL_AVATAR_CACHE.get(cleanDisplay) : null) || 
+    const cached = getPlatformCachedAvatar(cleanUser) ||
+                   getPlatformCachedAvatar(cleanDisplay) ||
                    (isCreatorUser ? creatorAvatar : null) ||
                    (cleanUser ? requestKickAvatar(cleanUser, msg.userId) : null);
     const rawMsgAvatar = msg.avatarUrl || msg.avatar;
@@ -120,8 +125,8 @@ const resolveMessageAvatar = (msg, user) => {
     const rawMsgAvatar = msg.avatarUrl || msg.avatar;
     let resolvedAvatar = rawMsgAvatar;
     if (isDefaultAvatar(resolvedAvatar)) {
-      resolvedAvatar = (cleanUser ? GLOBAL_AVATAR_CACHE.get(cleanUser) : null) || 
-                       (cleanDisplay ? GLOBAL_AVATAR_CACHE.get(cleanDisplay) : null) || 
+      resolvedAvatar = getPlatformCachedAvatar(cleanUser) ||
+                       getPlatformCachedAvatar(cleanDisplay) ||
                        (isCreatorUser ? creatorAvatar : null);
     }
     const isDefault = isDefaultAvatar(resolvedAvatar);
@@ -1255,7 +1260,8 @@ const ChatMessageRow = React.memo(({
                             : (typeof part?.text === 'string' ? part.text : ''));
 
                       if (rawContent) {
-                        const words = rawContent.split(/(\s+)/);
+                        const filteredContent = typeof filterBlocklist === 'function' ? filterBlocklist(rawContent) : rawContent;
+                        const words = filteredContent.split(/(\s+)/);
                         return (
                           <span key={index}>
                             {words.map((word, wIdx) => {
@@ -1285,7 +1291,7 @@ const ChatMessageRow = React.memo(({
                       return null;
                     })
                   ) : (
-                    <span>{String(msg.text || '')}</span>
+                    <span>{typeof filterBlocklist === 'function' ? filterBlocklist(String(msg.text || '')) : String(msg.text || '')}</span>
                   )}
                   {msg.giftDetails && msg.giftDetails.jewels && (
                     <span className="youtube-jewels-badge" title={`${msg.giftDetails.jewels} Jewels`}>
@@ -1469,16 +1475,17 @@ export default function ChatFeed({
       });
     }
     messages.forEach(msg => {
+      const msgPlat = (msg.platform || 'youtube').toLowerCase();
       const raw = msg.avatarUrl || msg.avatar;
       if (raw && typeof raw === 'string' && raw.startsWith('http') && !isDefaultAvatar(raw)) {
         const cleanUser = msg.username ? msg.username.toLowerCase().replace(/^@+/, '').trim() : '';
-        if (cleanUser) GLOBAL_AVATAR_CACHE.set(cleanUser, raw);
+        if (cleanUser) GLOBAL_AVATAR_CACHE.set(`${msgPlat}:${cleanUser}`, raw);
         const cleanDisplay = msg.displayName ? msg.displayName.toLowerCase().replace(/^@+/, '').trim() : '';
-        if (cleanDisplay) GLOBAL_AVATAR_CACHE.set(cleanDisplay, raw);
+        if (cleanDisplay) GLOBAL_AVATAR_CACHE.set(`${msgPlat}:${cleanDisplay}`, raw);
       }
       if (msg.displayName && !msg.displayName.startsWith('@') && msg.username) {
         const cleanUser = (msg.username || '').toLowerCase().replace(/^@+/, '').trim();
-        if (cleanUser) GLOBAL_DISPLAY_NAME_CACHE.set(cleanUser, msg.displayName);
+        if (cleanUser) GLOBAL_DISPLAY_NAME_CACHE.set(`${msgPlat}:${cleanUser}`, msg.displayName);
       }
     });
   }, [user, activeChannels, messages]);
@@ -1487,6 +1494,7 @@ export default function ChatFeed({
   useEffect(() => {
     const handleAvatarResolved = (e) => {
       if (e.detail?.username && e.detail?.avatar) {
+        GLOBAL_AVATAR_CACHE.set(`kick:${e.detail.username}`, e.detail.avatar);
         GLOBAL_AVATAR_CACHE.set(e.detail.username, e.detail.avatar);
         setAvatarUpdateTick(t => t + 1);
       }
@@ -1518,13 +1526,16 @@ export default function ChatFeed({
 
   const handleSpeakMessage = (msg) => {
     try {
-      let cleanText = msg.text
+      let cleanText = (msg.text || '')
         .replace(/https?:\/\/\S+/gi, 'link')
         .replace(/:[a-zA-Z0-9_]+:/g, ''); // strip emotes
-        
-      const displayName = msg.displayName || msg.username;
-      const textToSpeak = settings.readTtsUsername !== false 
-        ? `${displayName} says: ${cleanText}` 
+
+      const displayName = msg.displayName || msg.username || 'Viewer';
+      const shouldReadUser = settings.ttsReadUsernames !== undefined
+        ? settings.ttsReadUsernames !== false
+        : settings.readTtsUsername !== false;
+      const textToSpeak = shouldReadUser
+        ? `${displayName} says: ${cleanText}`
         : cleanText;
 
       const vol = settings.ttsVolume !== undefined ? settings.ttsVolume / 100 : 0.5;
@@ -1877,7 +1888,8 @@ export default function ChatFeed({
     }
   };
 
-  // Scroll to bottom when message count increases (if locked)
+  // Scroll to bottom when new messages arrive (tracks last message ID too in case buffer is at cap)
+  const lastMsgId = messages.length > 0 ? String(messages[messages.length - 1]?.id || '') : '';
   useEffect(() => {
     // Use the ref to get the current lock state (avoids stale closure bug)
     if (isLockedRef.current) {
@@ -1897,7 +1909,7 @@ export default function ChatFeed({
         }
       }
     }
-  }, [totalMessagesCount]);
+  }, [totalMessagesCount, lastMsgId]);
 
   // Fires when: (a) length changes — new message arrived at bottom
   //             (b) first visible message changes — window slid to a different batch
@@ -1918,12 +1930,15 @@ export default function ChatFeed({
     scrollToBottom();
   }, [activeTab]);
 
-  // Pre-compile blocklist regexes once when blocklist changes (not per-message per-render)
+  // Pre-compile blocklist regexes once when blocklist changes (escaping regex metacharacters safely)
   const blocklistRegexes = useMemo(() => {
     if (!settings.blocklist || settings.blocklist.length === 0) return [];
     return settings.blocklist
-      .filter(w => w)
-      .map(w => ({ word: w, re: new RegExp(`\\b${w}\\b`, 'gi') }));
+      .filter((w) => w && String(w).trim())
+      .map((w) => {
+        const escaped = String(w).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return { word: w, re: new RegExp(`\\b${escaped}\\b`, 'gi') };
+      });
   }, [settings.blocklist]);
 
   // Clean filters for blocklisted terms
@@ -3039,6 +3054,7 @@ export default function ChatFeed({
                     filterBlocklist={filterBlocklist}
                     getUsernameColor={getUsernameColor}
                     blockedUsers={blockedUsers}
+                    moderation={moderation}
                     onHighlightMessage={onHighlightMessage}
                     activeHighlightId={activeHighlightId}
                     heldSuper={heldSuper}

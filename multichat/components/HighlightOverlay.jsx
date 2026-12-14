@@ -293,6 +293,7 @@ const renderChatterBadgesForItem = (highlightData, badgeSize = 24) => {
     platform = 'youtube',
     badges = [],
     badgeImages = {},
+    badgeVersions = {},
     isOwner = false,
     isBroadcaster = false,
     isModerator = false,
@@ -306,12 +307,15 @@ const renderChatterBadgesForItem = (highlightData, badgeSize = 24) => {
   const normPlatform = (platform || 'youtube').toLowerCase();
 
   if (normPlatform === 'twitch') {
-    const channelId = typeof channel === 'object' ? (channel.id || channel.roomId) : null;
+    const channelName =
+      typeof channel === 'string'
+        ? channel
+        : (channel?.name || channel?.username || '');
     const iconStyle = { width: badgeSize, height: badgeSize, verticalAlign: 'middle', display: 'inline-block' };
 
     return (Array.isArray(badges) ? badges : []).map((badgeKey, idx) => {
       const customImageUrl = badgeImages && badgeImages[badgeKey];
-      const liveUrl = getLiveTwitchBadgeUrl(badgeKey, '1', channelId);
+      const liveUrl = getLiveTwitchBadgeUrl(channelName, badgeKey, badgeVersions?.[badgeKey] || '1');
       const imageUrl = customImageUrl || liveUrl;
 
       if (badgeKey === 'subscriber' || badgeKey === 'founder') {
@@ -958,7 +962,7 @@ function YtSuperchatStackCard({ item, config, onExpire }) {
   );
 }
 
-export default function HighlightOverlay({ previewData = null }) {
+export default function HighlightOverlay({ previewData = null, embedded = false }) {
   const [activeHighlight, setActiveHighlight] = useState(previewData);
   const [animatingState, setAnimatingState] = useState('hidden'); // 'entering' | 'active' | 'exiting' | 'hidden'
   const [ytStack, setYtStack] = useState([]);
@@ -1170,6 +1174,9 @@ export default function HighlightOverlay({ previewData = null }) {
     const totalDurationMs = startedAtOverride
       ? computeDurationMs(data, null)
       : computeDurationMs(data, remainingSecondsOverride);
+    const remainingDurationMs = startedAtOverride
+      ? Math.max(1000, totalDurationMs - Math.max(0, Date.now() - startedAtOverride))
+      : totalDurationMs;
     const liveOverlayType = configRef.current.overlayType || data.overlayType || 'classic';
 
     if (liveOverlayType === 'youtube-superchat') {
@@ -1217,7 +1224,7 @@ export default function HighlightOverlay({ previewData = null }) {
 
     autoHideTimerRef.current = setTimeout(() => {
       hideHighlight();
-    }, totalDurationMs);
+    }, remainingDurationMs);
   };
 
   const hideHighlight = (eventId = null) => {
@@ -1398,8 +1405,16 @@ export default function HighlightOverlay({ previewData = null }) {
       } catch (e) {}
     };
 
+    let currentPollMs = 500;
+    const scheduleOverlayPoll = (intervalMs) => {
+      if (pollInterval && currentPollMs === intervalMs) return;
+      if (pollInterval) clearInterval(pollInterval);
+      currentPollMs = intervalMs;
+      pollInterval = setInterval(pollServerOverlayState, intervalMs);
+    };
+
     pollServerOverlayState();
-    pollInterval = setInterval(pollServerOverlayState, 500);
+    scheduleOverlayPoll(500);
 
     // Connect to MultiChat App Supabase Realtime WebSocket scoped per user room key
     try {
@@ -1415,7 +1430,14 @@ export default function HighlightOverlay({ previewData = null }) {
             const msg = payload?.payload || payload || {};
             handleIncomingEvent(msg);
           })
-          .subscribe();
+          .subscribe((status) => {
+            if (!isSubscribed) return;
+            if (status === 'SUBSCRIBED') {
+              scheduleOverlayPoll(2000);
+            } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+              scheduleOverlayPoll(500);
+            }
+          });
       }).catch(() => {});
     } catch (e) {}
 
@@ -1491,7 +1513,7 @@ export default function HighlightOverlay({ previewData = null }) {
           inset: 0,
           width: '100vw',
           height: '100vh',
-          backgroundColor: config.transparentBg ? 'transparent' : '#000000',
+          backgroundColor: embedded || config.transparentBg ? 'transparent' : '#000000',
           pointerEvents: 'none',
           overflow: 'hidden'
         }}
@@ -1914,9 +1936,13 @@ export default function HighlightOverlay({ previewData = null }) {
     }
 
     if (normPlatform === 'twitch') {
+      const channelName =
+        typeof channel === 'string'
+          ? channel
+          : (channel?.name || channel?.username || '');
       return (badges || []).map((b) => {
-        const badgeImageUrl = (badgeImages && badgeImages[b]) || 
-                              (badgeVersions && getLiveTwitchBadgeUrl(channel, b, badgeVersions[b]));
+        const badgeImageUrl = (badgeImages && badgeImages[b]) ||
+                              (badgeVersions && getLiveTwitchBadgeUrl(channelName, b, badgeVersions[b]));
         if (badgeImageUrl) {
           return (
             <img key={b} className="hl-badge-icon" src={badgeImageUrl} alt={b} title={b} style={{ width: 24, height: 24, verticalAlign: 'middle', objectFit: 'contain' }} />

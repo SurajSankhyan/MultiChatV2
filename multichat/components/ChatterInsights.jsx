@@ -30,14 +30,6 @@ export default function ChatterInsights({
 }) {
   const youtubeTop3Ranks = React.useMemo(() => calculateYoutubeTop3Ranks(messages), [messages]);
 
-  if (!chatter) return null;
-
-  const usernameLower = chatter.username.toLowerCase();
-  const isSimulated = MOCK_USERNAMES.some(name => usernameLower === name.toLowerCase()) || 
-                      usernameLower.includes('demo') || 
-                      usernameLower === 'streamer' ||
-                      usernameLower === 'insights';
-
   const [isExpanded, setIsExpanded] = React.useState(false);
   const [isClosing, setIsClosing] = React.useState(false);
   const [channelData, setChannelData] = React.useState(null);
@@ -321,12 +313,12 @@ export default function ChatterInsights({
     }
   }, [chatter]);
 
-  const handleClose = () => {
+  const handleClose = React.useCallback(() => {
     setIsClosing(true);
     setTimeout(() => {
       onClose();
     }, 200); // Wait for 200ms close animation
-  };
+  }, [onClose]);
 
   const handleSpeakUsername = () => {
     try {
@@ -351,9 +343,11 @@ export default function ChatterInsights({
   };
 
   // Filter messages to get logs for this specific user in this session
-  const userLogs = messages
-    .filter(msg => msg.username.toLowerCase() === chatter.username.toLowerCase())
-    .slice(-100); // Keep last 100 messages for performance, but show them all to allow scrolling when collapsed
+  const userLogs = chatter
+    ? messages
+        .filter(msg => (msg.username || '').toLowerCase() === (chatter.username || '').toLowerCase())
+        .slice(-100)
+    : [];
 
   const scrollToBottom = () => {
     if (logsContainerRef.current) {
@@ -375,6 +369,7 @@ export default function ChatterInsights({
 
   // Close chatter insights on Escape key press with exit animation
   React.useEffect(() => {
+    if (!chatter) return;
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         handleClose();
@@ -384,7 +379,15 @@ export default function ChatterInsights({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, []);
+  }, [chatter, handleClose]);
+
+  if (!chatter) return null;
+
+  const usernameLower = (chatter.username || '').toLowerCase();
+  const isSimulated = MOCK_USERNAMES.some(name => usernameLower === name.toLowerCase()) ||
+                      usernameLower.includes('demo') ||
+                      usernameLower === 'streamer' ||
+                      usernameLower === 'insights';
 
   // Format log timestamp to exclude seconds/milliseconds and add minimal gap (e.g. "01:19 am")
   const formatLogTime = (logItem) => {
@@ -1050,9 +1053,9 @@ export default function ChatterInsights({
     const label = isSuperchat ? formattedName : `${formattedName}:`;
     const currentSettings = settings || {};
     
-    const tooltipText = currentSettings.showChannelName 
-      ? `@${logMsg.username.replace(/^@+/, '')}` 
-      : (logMsg.displayName || logMsg.username).replace(/^@+/, '');
+    const tooltipText = currentSettings.showChannelName
+      ? `@${(logMsg.username || '').replace(/^@+/, '')}`
+      : (logMsg.displayName || logMsg.username || '').replace(/^@+/, '');
 
     return (
       <Tooltip delayDuration={150}>

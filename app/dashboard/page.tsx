@@ -45,6 +45,9 @@ export default function DashboardPage() {
       if (kickUser) localStorage.setItem('prochat_kick_username', kickUser);
       if (kickToken) localStorage.setItem('prochat_kick_auth_token', kickToken);
       if (kickRefreshToken) localStorage.setItem('prochat_kick_refresh_token', kickRefreshToken);
+      if (hashParams.get('kick_token') || hashParams.get('kick_refresh_token')) {
+        window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
+      }
     }
 
     // Check if user session exists in local storage or cookies
@@ -57,14 +60,13 @@ export default function DashboardPage() {
       Object.keys(localStorage).some(k => k.startsWith('sb-') && k.endsWith('-auth-token'))
     );
 
-    if (hasLocalUser) {
-      return;
-    }
-
     supabase.auth.getSession().then(({ data: { session }, error }) => {
       if (!mounted) return;
       if (session?.user) {
         getMultiChatAccessToken().catch(() => {});
+        return;
+      }
+      if (hasLocalUser) {
         return;
       }
       if (!hasLocalUser) {

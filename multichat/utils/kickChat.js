@@ -21,41 +21,34 @@ export class KickChatClient {
     // Reload badges dynamically and auto-join if updated in preferences
     if (typeof window !== 'undefined') {
       // 1. Same-window custom event listener (Dashboard)
-      window.addEventListener('prochat_kick_badges_updated', (e) => {
+      this._onBadgesUpdated = (e) => {
         const { channel, badges } = e.detail;
         if (channel) {
           const cleanName = channel.toLowerCase().replace('@', '').trim();
           this.subscriberBadgesMap.set(cleanName, badges);
           console.log(`KickChatClient: Reloaded ${badges.length} subscriber badges for: ${cleanName}`);
 
-          // If we are not currently joined (likely because of previous Cloudflare lookup failure),
-          // attempt to join again now that settings/chatroom ID are updated
           if (!this.channelsMap.has(cleanName) && !this.pendingChannels.has(cleanName)) {
             console.log(`KickChatClient: Not currently joined to ${cleanName}. Attempting join now...`);
             this.join(cleanName);
           }
         }
-      });
+      };
+      window.addEventListener('prochat_kick_badges_updated', this._onBadgesUpdated);
 
       // 2. Cross-window storage listener (OBS Overlay)
-      window.addEventListener('storage', (e) => {
+      this._onStorage = (e) => {
         if (e.key && e.key.startsWith('prochat_kick_')) {
           const keyParts = e.key.split('_');
           const cleanName = keyParts[keyParts.length - 1];
           if (cleanName) {
             console.log(`KickChatClient: Storage event received for ${cleanName}`);
-            
-            // Sync custom subscriber badges
             const cachedBadges = localStorage.getItem(`prochat_kick_subscriber_badges_${cleanName}`);
             if (cachedBadges) {
               try {
                 this.subscriberBadgesMap.set(cleanName, JSON.parse(cachedBadges));
-              } catch (err) {
-                // ignore
-              }
+              } catch {}
             }
-
-            // Sync connection if chatroom ID changed and client is disconnected
             const cachedCid = localStorage.getItem(`prochat_kick_chatroom_id_${cleanName}`);
             if (cachedCid && !this.channelsMap.has(cleanName) && !this.pendingChannels.has(cleanName)) {
               console.log(`KickChatClient: Chatroom ID found for ${cleanName}. Auto-joining...`);
@@ -63,7 +56,8 @@ export class KickChatClient {
             }
           }
         }
-      });
+      };
+      window.addEventListener('storage', this._onStorage);
     }
 
     // Rotating CORS proxies
@@ -293,7 +287,7 @@ export class KickChatClient {
         } catch (e) {
           console.warn(`Kick client: failed to update viewers for ${cleanName}:`, e.message);
         }
-      }, 10000); // poll every 10 seconds
+      }, 25000); // poll viewer/live status every 25 seconds (chat & gifts stream over SSE)
       this.viewerIntervals.set(cleanName, intervalId);
 
     } catch (err) {
@@ -424,6 +418,10 @@ export class KickChatClient {
 
   disconnect() {
     this.isManuallyDisconnected = true;
+    if (typeof window !== 'undefined') {
+      if (this._onBadgesUpdated) window.removeEventListener('prochat_kick_badges_updated', this._onBadgesUpdated);
+      if (this._onStorage) window.removeEventListener('storage', this._onStorage);
+    }
     this.channelsMap.clear();
     this.channelIdsMap?.clear();
     this.liveStates?.clear();

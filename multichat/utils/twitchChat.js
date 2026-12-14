@@ -84,7 +84,9 @@ export class TwitchChatClient {
       }
       
       // Attempt reconnection after delay
-      setTimeout(() => {
+      if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = setTimeout(() => {
+        this.reconnectTimer = null;
         if (this.isManuallyDisconnected) return;
         this.connect();
       }, this.reconnectInterval);
@@ -407,6 +409,10 @@ export class TwitchChatClient {
 
   disconnect() {
     this.isManuallyDisconnected = true;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     this.channels.clear();
     if (this.viewerIntervals) {
       this.viewerIntervals.forEach(intervalId => clearInterval(intervalId));
@@ -578,7 +584,10 @@ export class TwitchChatClient {
 }
 
 export function getLiveTwitchBadgeUrl(channelName, badgeName, version) {
-  if (window.twitchBadges) {
+  if (!channelName || !badgeName || typeof channelName !== 'string' || typeof badgeName !== 'string') {
+    return null;
+  }
+  if (typeof window !== 'undefined' && window.twitchBadges) {
     const cleanChan = channelName.toLowerCase();
     const ivrBadgeName = badgeName.replace(/_/g, '-');
     const channels = window.twitchBadges.channels;

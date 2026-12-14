@@ -53,13 +53,18 @@ async function getValidKickToken(): Promise<string | null> {
 
     if (!token && !refreshToken) return null;
 
-    // Test current token validity
-    const authHeader = token.startsWith('Bearer ') ? token : `Bearer ${token}`;
-    const testRes = await fetch('https://api.kick.com/public/v1/users?id=114048554', {
-      headers: { ...KICK_HEADERS, 'Authorization': authHeader }
-    });
+    if (token) {
+      const authHeader = token.startsWith('Bearer ') ? token : `Bearer ${token}`;
+      const testRes = await fetch('https://api.kick.com/public/v1/users?id=114048554', {
+        headers: { ...KICK_HEADERS, 'Authorization': authHeader }
+      });
 
-    if (testRes.status === 401 && refreshToken) {
+      if (testRes.ok || testRes.status !== 401) {
+        return token;
+      }
+    }
+
+    if (refreshToken) {
       const body = new URLSearchParams({
         grant_type: 'refresh_token',
         client_id: process.env.KICK_CLIENT_ID || '01KZGGD32S5919AGF28KSKKT1J',
@@ -213,21 +218,42 @@ export async function GET(request: Request) {
       }
     }
 
+    // Safely decode and allow redirects only to trusted Kick/CDN origins
+    const safeDecode = (val: string) => {
+      try { return decodeURIComponent(val).trim(); } catch { return val.trim(); }
+    };
+    const isAllowedKickImageUrl = (raw: string) => {
+      try {
+        const u = new URL(raw);
+        return (u.protocol === 'https:' || u.protocol === 'http:') &&
+          (u.hostname.endsWith('kick.com') || u.hostname.endsWith('kick.dev') || u.hostname.endsWith('cloudfront.net'));
+      } catch {
+        return false;
+      }
+    };
+
     const wantsJson = searchParams.get('json') === 'true';
     if (wantsJson) {
-      if (targetUrl && (targetUrl.includes('files.kick.com') || (targetUrl.startsWith('http') && !targetUrl.includes('default-avatar')))) {
-        return NextResponse.json({ avatar: decodeURIComponent(targetUrl).trim() });
+      const decoded = safeDecode(targetUrl);
+      if (decoded && isAllowedKickImageUrl(decoded) && !decoded.includes('default-avatar')) {
+        return NextResponse.json(
+          { avatar: decoded },
+          { headers: { 'Cache-Control': 'public, max-age=1800, s-maxage=3600, stale-while-revalidate=86400' } }
+        );
       }
-      return NextResponse.json({ avatar: null });
+      return NextResponse.json(
+        { avatar: null },
+        { headers: { 'Cache-Control': 'public, max-age=300, s-maxage=300' } }
+      );
     }
 
     // If valid remote image found, redirect browser directly to Kick CDN image for instant load
-    if (targetUrl && (targetUrl.includes('files.kick.com') || (targetUrl.startsWith('http') && !targetUrl.includes('default-avatar')))) {
-      targetUrl = decodeURIComponent(targetUrl).trim();
-      return NextResponse.redirect(targetUrl, {
+    const decodedRedirect = safeDecode(targetUrl);
+    if (decodedRedirect && isAllowedKickImageUrl(decodedRedirect) && !decodedRedirect.includes('default-avatar')) {
+      return NextResponse.redirect(decodedRedirect, {
         status: 307,
         headers: {
-          'Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400',
+          'Cache-Control': 'public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400',
           'Vary': 'Accept, Accept-Encoding'
         }
       });
@@ -239,7 +265,7 @@ export async function GET(request: Request) {
       return new NextResponse(new Uint8Array(webpBuf), {
         headers: {
           'Content-Type': 'image/webp',
-          'Cache-Control': 'public, max-age=86400, stale-while-revalidate=604800',
+          'Cache-Control': 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800',
           'Vary': 'Accept, Accept-Encoding'
         }
       });

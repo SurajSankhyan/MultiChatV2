@@ -603,13 +603,14 @@ export default function SettingsDrawer({
         if (uEmail) conds.push(`email.eq.${uEmail}`);
         await appSupabase.from('Kick').update({
           is_connected: false,
+          kick_access_token: null,
+          kick_refresh_token: null,
           updated_at: new Date().toISOString()
         }).or(conds.join(','));
         if (uId) {
-          await appSupabase.from('users').update({
-            kick_connected: false,
+          await appSupabase.from('users_data').update({
             updated_at: new Date().toISOString()
-          }).eq('id', uId);
+          }).eq('id', uId).catch(() => {});
         }
       }
     } catch (e) {}
@@ -638,7 +639,7 @@ export default function SettingsDrawer({
 
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !isPairingModalOpen && !isKickDisconnectModalOpen) {
         handleClose();
       }
     };
@@ -646,7 +647,7 @@ export default function SettingsDrawer({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [handleClose]);
+  }, [handleClose, isPairingModalOpen, isKickDisconnectModalOpen]);
 
   // Local state for channel form
   const [platform, setPlatform] = useState('youtube');
@@ -1602,21 +1603,33 @@ export default function SettingsDrawer({
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <span style={{ fontSize: 14, color: '#d4d4d4' }}>Enable 7TV Emotes (Kick/Twitch)</span>
                         <label className="switch">
-                          <input type="checkbox" defaultChecked />
+                          <input
+                            type="checkbox"
+                            checked={settings.enable7tv !== false}
+                            onChange={(e) => updateSettings({ enable7tv: e.target.checked })}
+                          />
                           <span className="slider"></span>
                         </label>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <span style={{ fontSize: 14, color: '#d4d4d4' }}>Enable BetterTTV Emotes</span>
                         <label className="switch">
-                          <input type="checkbox" defaultChecked />
+                          <input
+                            type="checkbox"
+                            checked={settings.enableBttv !== false}
+                            onChange={(e) => updateSettings({ enableBttv: e.target.checked })}
+                          />
                           <span className="slider"></span>
                         </label>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <span style={{ fontSize: 14, color: '#d4d4d4' }}>Enable FrankerFaceZ Emotes</span>
                         <label className="switch">
-                          <input type="checkbox" defaultChecked />
+                          <input
+                            type="checkbox"
+                            checked={settings.enableFfz !== false}
+                            onChange={(e) => updateSettings({ enableFfz: e.target.checked })}
+                          />
                           <span className="slider"></span>
                         </label>
                       </div>
@@ -2168,6 +2181,11 @@ export default function SettingsDrawer({
                         )}
                       </button>
                     </div>
+                    {validationError && (
+                      <div style={{ fontSize: 12.5, color: '#fca5a5', marginTop: 6, fontWeight: 500 }}>
+                        {validationError}
+                      </div>
+                    )}
                   </div>
                 </form>
 
@@ -2270,7 +2288,17 @@ export default function SettingsDrawer({
                       <PlatformLogo platform="twitch" size={18} />
                       <span style={{ fontWeight: 600, color: '#ffffff' }}>Twitch Account</span>
                     </div>
-                    <button className="add-channel-btn" style={{ minWidth: '7em', padding: '6px 12px', fontSize: 12.5 }} type="button">Connect</button>
+                    <button
+                      className="add-channel-btn"
+                      style={{ minWidth: '7em', padding: '6px 12px', fontSize: 12.5 }}
+                      type="button"
+                      onClick={() => {
+                        setPlatform('twitch');
+                        setActiveTab('channels');
+                      }}
+                    >
+                      Add Channel
+                    </button>
                   </div>
                   
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '14px', background: '#000000', border: '1px solid rgba(255, 255, 255, 0.12)', borderLeft: '3px solid #53fc18', borderRadius: '10px' }}>

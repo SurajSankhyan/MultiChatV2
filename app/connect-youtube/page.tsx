@@ -143,13 +143,17 @@ export default function ConnectYoutubePage() {
         .select();
 
       if (!error && (!data || data.length === 0)) {
-        await authSupabase
-          .from('Youtube')
-          .insert({
-            email: userEmail,
-            pairing_code: code,
-            code_expires_at: expiresAt,
-          });
+        const { data: { session } } = await authSupabase.auth.getSession();
+        if (session?.user?.id) {
+          await authSupabase
+            .from('Youtube')
+            .upsert({
+              id: session.user.id,
+              email: userEmail,
+              pairing_code: code,
+              code_expires_at: expiresAt,
+            }, { onConflict: 'id' });
+        }
       }
 
       setPairingCode(code);

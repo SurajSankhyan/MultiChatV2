@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 import { NextResponse } from 'next/server';
-import { asSupabase } from '@/lib/supabase';
+import { createAuthClient, createClient as createAppServerClient } from '@/utils/supabase/server';
 
 
 const globalRecentTimeouts = new Map<string, { durationSeconds: number, durationStr: string, modUser?: string, timestamp: number }>();
@@ -19,8 +19,26 @@ function formatTimeoutDuration(sec: number): string {
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const { userId, userEmail, liveChatId, message, channelId, action, messageId } = body;
+    const authClient = await createAuthClient();
+    const {
+      data: { user: authUser },
+      error: authErr,
+    } = await authClient.auth.getUser();
+
+    if (authErr || !authUser) {
+      return NextResponse.json(
+        { error: 'Authentication required to send or moderate YouTube chat.' },
+        { status: 401 }
+      );
+    }
+
+    const body = await request.json().catch(() => null);
+    if (!body) {
+      return NextResponse.json({ error: 'Invalid JSON request body' }, { status: 400 });
+    }
+    const { liveChatId, message, channelId, action, messageId } = body;
+    const userId = authUser.id;
+    const userEmail = authUser.email || body.userEmail || '';
 
     if ((!action || action === 'send') && !message) {
       return NextResponse.json(
@@ -29,31 +47,24 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!userId && !userEmail && !channelId) {
-      return NextResponse.json(
-        { error: 'User identifier (userId, userEmail, or channelId) is required to verify account.' },
-        { status: 400 }
-      );
-    }
-
-    // 1. Fetch channel details & refresh_token from MultiChat Supabase DB (ashezgjtjmtdchkrcuyx) for the logged in user
+    // 1. Fetch authenticated user's channel details & credentials from MultiChat DB
+    const appSupabase = await createAppServerClient();
     let accountData: any = null;
 
-    // 1a. Check 'Youtube' table in asSupabase (https://ashezgjtjmtdchkrcuyx.supabase.co)
     try {
-      let ytQuery = asSupabase.from('Youtube').select('*');
-      const userConditions: string[] = [];
+      let ytQuery = appSupabase.from('Youtube').select('*').eq('id', userId);
+      let { data: ytList, error: ytErr } = await ytQuery;
 
-      if (userId) userConditions.push(`id.eq.${userId}`);
-      if (userEmail) userConditions.push(`email.eq.${userEmail}`);
-
-      if (userConditions.length > 0) {
-        ytQuery = ytQuery.or(userConditions.join(','));
+      if ((!ytList || ytList.length === 0) && userEmail) {
+        const resByEmail = await appSupabase
+          .from('Youtube')
+          .select('*')
+          .eq('email', userEmail);
+        ytList = resByEmail.data;
+        ytErr = resByEmail.error;
       }
 
-      const { data: ytList, error: ytErr } = await ytQuery;
       if (!ytErr && Array.isArray(ytList) && ytList.length > 0) {
-        // Prioritize account row with valid channel_id (starts with UC), non-dummy channel_name, and valid cookies
         const bestRow = ytList.find((u: any) => u.channel_id && u.channel_id.startsWith('UC') && u.channel_name && u.channel_name !== '@user') ||
                         ytList.find((u: any) => u.youtube_cookie && u.youtube_cookie.includes('SAPISID=')) ||
                         ytList.find((u: any) => u.youtube_cookie || (u.youtube_refresh_token || '').includes('SAPISID=')) ||
@@ -71,30 +82,7 @@ export async function POST(request: Request) {
         };
       }
     } catch (e) {
-      console.warn('[YouTube API Route] Error querying Youtube table in asSupabase:', e);
-    }
-
-    // 1b. Legacy profiles fallback removed (Youtube table on ashezgjtjmtdchkrcuyx is authoritative synced source)
-
-    if (!accountData || (!accountData.refresh_token && !accountData.youtube_cookie)) {
-      try {
-        const { data: allRows } = await asSupabase.from('Youtube').select('*');
-        if (allRows && allRows.length > 0) {
-          const bestRow = allRows.find((u: any) => u.youtube_cookie && u.youtube_cookie.includes('SAPISID=')) ||
-                          allRows.find((u: any) => u.youtube_cookie || u.youtube_refresh_token) ||
-                          allRows[0];
-          accountData = {
-            user_id: bestRow.id,
-            channel_id: bestRow.channel_id,
-            custom_handle: bestRow.custom_handle,
-            channel_name: bestRow.channel_name,
-            avatar_url: bestRow.avatar_url,
-            youtube_cookie: bestRow.youtube_cookie,
-            refresh_token: bestRow.youtube_cookie || bestRow.youtube_refresh_token || bestRow.refresh_token,
-            access_token: bestRow.access_token
-          };
-        }
-      } catch (e) {}
+      console.warn('[YouTube API Route] Error querying Youtube table:', e);
     }
 
     if (!accountData || (!accountData.refresh_token && !accountData.youtube_cookie)) {
@@ -104,9 +92,9 @@ export async function POST(request: Request) {
       );
     }
 
-    // 2. Strict Security Check for sending messages: Verify target channelId matches the logged-in user's OWN connected YouTube channel!
-    if ((!action || action === 'send') && channelId) {
-      const targetClean = channelId.toLowerCase().replace(/^@+/, '').trim();
+    // 2. Verify target channelId belongs to the logged-in user's connected channel
+    if (channelId) {
+      const targetClean = String(channelId).toLowerCase().replace(/^@+/, '').trim();
       const connectedChannelId = (accountData.channel_id || '').toLowerCase().trim();
       const connectedHandle = (accountData.custom_handle || '').toLowerCase().replace(/^@+/, '').trim();
       const connectedName = (accountData.channel_name || '').toLowerCase().trim();
@@ -117,7 +105,7 @@ export async function POST(request: Request) {
         targetClean === connectedName
       );
 
-      if (!isOwner) {
+      if (!isOwner && (!action || action === 'send')) {
         return NextResponse.json(
           { error: `Security Policy Violation: You can only send chat messages to your own connected YouTube broadcast channel (@${accountData.custom_handle || accountData.channel_name || accountData.channel_id}).` },
           { status: 403 }

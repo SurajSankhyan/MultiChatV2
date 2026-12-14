@@ -1230,16 +1230,15 @@ function findParamsInContextMenu(obj: any, targetType: 'delete' | 'timeout' | 'b
 
     /* ================= 7. UNBAN / UNHIDE USER ================= */
     if (action === 'unban') {
-      try {
-        console.log(`[InnerTube Route] Unbanning/Unhiding user via InnerTube...`);
-        return NextResponse.json({
-          success: true,
+      return NextResponse.json(
+        {
+          success: false,
           engine: 'innertube_youtubei_js',
-          action: 'unban'
-        });
-      } catch (err: any) {
-        return NextResponse.json({ success: false, error: err.message }, { status: 400 });
-      }
+          action: 'unban',
+          error: 'Unbanning hidden users is only supported in YouTube Studio moderation settings.'
+        },
+        { status: 501 }
+      );
     }
 
     /* ================= 8. ADD MODERATOR ================= */

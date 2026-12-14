@@ -12,6 +12,14 @@ interface ResolvedChannel {
   channelUrl: string;
 }
 
+function safeDecodeSegment(seg: string): string {
+  try {
+    return decodeURIComponent(seg);
+  } catch {
+    return seg;
+  }
+}
+
 function parseChannelUrl(rawInput: string): ResolvedChannel | null {
   const trimmed = (rawInput || '').trim();
   if (!trimmed) return null;
@@ -33,9 +41,9 @@ function parseChannelUrl(rawInput: string): ResolvedChannel | null {
   if (segments.length === 0) return null;
 
   if (host === 'youtube.com' || host === 'youtu.be') {
-    const first = decodeURIComponent(segments[0]);
+    const first = safeDecodeSegment(segments[0]);
     if (first === 'channel' && segments[1]) {
-      const ucId = decodeURIComponent(segments[1]);
+      const ucId = safeDecodeSegment(segments[1]);
       return {
         platform: 'youtube',
         channelId: ucId,
@@ -46,7 +54,7 @@ function parseChannelUrl(rawInput: string): ResolvedChannel | null {
       };
     }
     if ((first === 'c' || first === 'user') && segments[1]) {
-      const slug = decodeURIComponent(segments[1]).replace(/^@+/, '');
+      const slug = safeDecodeSegment(segments[1]).replace(/^@+/, '');
       return {
         platform: 'youtube',
         channelId: null,
@@ -70,7 +78,7 @@ function parseChannelUrl(rawInput: string): ResolvedChannel | null {
   }
 
   if (host === 'kick.com') {
-    const slug = decodeURIComponent(segments[0]).replace(/^@+/, '').toLowerCase();
+    const slug = safeDecodeSegment(segments[0]).replace(/^@+/, '').toLowerCase();
     if (!slug) return null;
     return {
       platform: 'kick',
@@ -83,7 +91,7 @@ function parseChannelUrl(rawInput: string): ResolvedChannel | null {
   }
 
   if (host === 'twitch.tv' || host === 'clips.twitch.tv') {
-    const slug = decodeURIComponent(segments[0]).replace(/^@+/, '').toLowerCase();
+    const slug = safeDecodeSegment(segments[0]).replace(/^@+/, '').toLowerCase();
     if (!slug) return null;
     return {
       platform: 'twitch',

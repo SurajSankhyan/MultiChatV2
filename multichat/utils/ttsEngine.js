@@ -186,6 +186,7 @@ export const ttsManager = {
 
     if (forceImmediate) {
       this.cancel();
+      this.isSpeaking = true;
 
       try {
         const utterance = new SpeechSynthesisUtterance(textToSpeak);
@@ -201,17 +202,22 @@ export const ttsManager = {
 
         utterance.onend = () => {
           this.activeUtterances.delete(utterance);
+          this.isSpeaking = false;
           stopKeepAlive();
+          this.processNext();
         };
         utterance.onerror = () => {
           this.activeUtterances.delete(utterance);
+          this.isSpeaking = false;
           stopKeepAlive();
+          this.processNext();
         };
 
         startKeepAlive();
         window.speechSynthesis.speak(utterance);
       } catch (e) {
         console.error("[TTS] Manual error:", e);
+        this.isSpeaking = false;
         stopKeepAlive();
       }
       return;
@@ -279,6 +285,12 @@ export const ttsManager = {
   cancel: function() {
     this.queue = [];
     this.isSpeaking = false;
+    this.activeUtterances.forEach((utt) => {
+      try {
+        utt.onend = null;
+        utt.onerror = null;
+      } catch {}
+    });
     this.activeUtterances.clear();
     stopKeepAlive();
     if (typeof window !== 'undefined' && window.speechSynthesis) {

@@ -163,8 +163,16 @@ const ROBOT_SCENE_URL = 'https://prod.spline.design/PyzDhpQ9E5f1E3MT/scene.splin
 
 export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
   const searchParams = useSearchParams();
-  const nextParam = searchParams.get('next');
-  const redirectUrl = nextParam ? decodeURIComponent(nextParam) : '/dashboard';
+  const rawNextParam = searchParams.get('next');
+  const redirectUrl = (() => {
+    if (!rawNextParam) return '/dashboard';
+    try {
+      const decoded = decodeURIComponent(rawNextParam).trim();
+      return decoded.startsWith('/') && !decoded.startsWith('//') ? decoded : '/dashboard';
+    } catch {
+      return '/dashboard';
+    }
+  })();
   const prefillEmail = searchParams.get('email') || '';
   const errorParam = searchParams.get('error');
 
@@ -219,19 +227,14 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
   const navigateWithSession = (
     target: string,
     usernameVal: string,
-    sessionObj?: { access_token: string; refresh_token: string } | null
+    _sessionObj?: { access_token: string; refresh_token: string } | null
   ) => {
     const cleanOrigin = getCleanOrigin();
+    const safeTarget = target && target.startsWith('/') && !target.startsWith('//') ? target : '/dashboard';
     const avatar = (usernameVal || 'S').charAt(0).toUpperCase();
-    const divider = target.includes('?') ? '&' : '?';
-    const finalTarget = `${target}${divider}username=${encodeURIComponent(usernameVal)}&avatar=${encodeURIComponent(avatar)}`;
-    if (target.startsWith('http')) {
-      window.location.href = sessionObj
-        ? `${finalTarget}#access_token=${sessionObj.access_token}&refresh_token=${sessionObj.refresh_token}`
-        : finalTarget;
-    } else {
-      window.location.href = `${cleanOrigin}${finalTarget.startsWith('/') ? '' : '/'}${finalTarget}`;
-    }
+    const divider = safeTarget.includes('?') ? '&' : '?';
+    const finalTarget = `${safeTarget}${divider}username=${encodeURIComponent(usernameVal)}&avatar=${encodeURIComponent(avatar)}`;
+    window.location.href = `${cleanOrigin}${finalTarget}`;
   };
 
   const handleCancel = async (target: string = '/login') => {
@@ -339,6 +342,10 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
 
         const user = session?.user;
         if (user) {
+          if (errorParam === 'banned') {
+            await signOutAll().catch(() => {});
+            return;
+          }
           const { data: existingUser } = await supabase
             .from('users')
             .select('username, country')
@@ -470,18 +477,6 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
     e.preventDefault();
     setLoginLoading(true);
     setLoginError(null);
-
-    const { data: userExists } = await supabase
-      .from('users')
-      .select('email')
-      .eq('email', loginEmail.trim().toLowerCase())
-      .maybeSingle();
-
-    if (!userExists) {
-      setLoginError('Create a New Account first using Google Sign Up.');
-      setLoginLoading(false);
-      return;
-    }
 
     const { error } = await supabase.auth.signInWithPassword({
       email: loginEmail.trim(),

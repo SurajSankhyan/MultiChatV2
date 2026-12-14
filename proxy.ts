@@ -19,6 +19,25 @@ function getCookieMaxAge(token: string, fallbackSeconds = 3600): number {
 }
 
 export async function proxy(request: NextRequest) {
+  const pathname = request.nextUrl.pathname;
+
+  // Fast-path: bypass SSR auth checks for stateless stream/proxy/overlay routes
+  const isStatelessStreamRoute =
+    pathname === '/overlay' ||
+    pathname.startsWith('/overlay/') ||
+    pathname.startsWith('/ytproxy/') ||
+    pathname.startsWith('/api/overlay/') ||
+    pathname.startsWith('/api/youtube/proxy') ||
+    pathname.startsWith('/api/youtube/live-info') ||
+    pathname.startsWith('/api/kick/stream') ||
+    pathname.startsWith('/api/kickstats/') ||
+    pathname.startsWith('/api/twitch-badges/') ||
+    pathname.startsWith('/api/twitch/');
+
+  if (isStatelessStreamRoute) {
+    return NextResponse.next();
+  }
+
   let response = NextResponse.next({
     request: {
       headers: request.headers,
@@ -61,8 +80,6 @@ export async function proxy(request: NextRequest) {
   const {
     data: { user },
   } = await authSupabase.auth.getUser();
-
-  const pathname = request.nextUrl.pathname;
 
   const isAuthPage =
     pathname.startsWith('/login') ||
@@ -171,7 +188,14 @@ export async function proxy(request: NextRequest) {
         .maybeSingle();
 
       if (appUser?.is_banned) {
-        return redirectWithCookies(new URL('/login?error=banned', request.url));
+        const bannedRes = NextResponse.redirect(new URL('/login?error=banned', request.url));
+        bannedRes.cookies.set(MULTICHAT_TOKEN_COOKIE, '', { path: '/', maxAge: 0 });
+        request.cookies.getAll().forEach((c) => {
+          if (c.name.startsWith('sb-')) {
+            bannedRes.cookies.set(c.name, '', { path: '/', maxAge: 0 });
+          }
+        });
+        return bannedRes;
       }
     }
   }

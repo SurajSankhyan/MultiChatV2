@@ -1277,7 +1277,7 @@ input:-webkit-autofill:active {
 .gpu-paused *,
 .gpu-paused::before,
 .gpu-paused::after,
-html.tab-hidden *,
+html.tab-hidden *:not(.highlight-overlay-root):not(.highlight-overlay-root *):not(.overlay-container):not(.overlay-container *),
 html.tab-hidden *::before,
 html.tab-hidden *::after,
 html.is-idle .special-rainbow-card::before,

@@ -14,9 +14,22 @@ export async function GET(request: Request, { params }: { params: Promise<{ path
 
   try {
     const res = await fetch(targetUrl, { headers });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => res.statusText);
+      return NextResponse.json(
+        { error: errText || 'Upstream badge lookup failed' },
+        { status: res.status, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
     const data = await res.json();
-    return NextResponse.json(data);
-  } catch (err: any) {
-    return new NextResponse(err.message, { status: 500 });
+    return NextResponse.json(data, {
+      headers: {
+        'Cache-Control': 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800',
+      },
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Internal server error';
+    return NextResponse.json({ error: message }, { status: 500, headers: { 'Cache-Control': 'no-store' } });
   }
 }

@@ -222,6 +222,8 @@ const playMentionSound = (volume = 0.5, soundType = 'bell') => {
 
 export { isTtsSpam, sanitizeTtsText, speakMessage, ttsManager };
 
+const playAlertSound = (volume = 0.5, soundType = 'bell') => playMentionSound(volume, soundType);
+
 export const parseStartTimeMs = (val) => {
   if (!val) return null;
   if (val instanceof Date || (val && typeof val.getTime === 'function')) {
@@ -385,16 +387,26 @@ export default function ChatDashboard({
   updateSettings,
   messages,
   setMessages,
-  modeDemo = false
+  modeDemo = false,
+  initialOpenSettings = false
 }) {
   const [toast, setToast] = useState({ open: false, title: '', message: '', variant: 'info' });
+  const toastTimerRef = useRef(null);
   const showToast = React.useCallback((title, message, variant = 'info') => {
     setToast({ open: true, title, message, variant });
-    setTimeout(() => setToast((prev) => ({ ...prev, open: false })), 4000);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast((prev) => ({ ...prev, open: false })), 4000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
   }, []);
 
   const settingsRef = useRef(settings);
   const userRef = useRef(user);
+  const handleRemoteMessageDeletedRef = useRef(null);
 
   useEffect(() => {
     settingsRef.current = settings;
@@ -409,7 +421,12 @@ export default function ChatDashboard({
   useEffect(() => {
     initExchangeRates();
     if (typeof window !== 'undefined') {
-      try { localStorage.removeItem('multichat_cleared_events_at'); } catch (e) {}
+      try {
+        const storedCleared = parseInt(localStorage.getItem('multichat_cleared_events_at') || '0', 10);
+        if (!isNaN(storedCleared) && storedCleared > 0) {
+          clearedEventsAtRef.current = storedCleared;
+        }
+      } catch (e) {}
     }
   }, []);
 
@@ -422,7 +439,12 @@ export default function ChatDashboard({
     prevYoutubeChatModeRef.current = currentMode;
   }, [settings?.youtubeChatMode, setMessages]);
 
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(Boolean(initialOpenSettings));
+  useEffect(() => {
+    if (initialOpenSettings) {
+      setIsSettingsOpen(true);
+    }
+  }, [initialOpenSettings]);
   const [settingsActiveTab, setSettingsActiveTab] = useState('appearance');
   const [selectedChatter, setSelectedChatter] = useState(null);
   const [selectedThreadMsg, setSelectedThreadMsg] = useState(null);
@@ -856,6 +878,11 @@ export default function ChatDashboard({
       (msg.text && (msg.text.includes('UPI') || msg.text.toLowerCase().includes('tip') || msg.text.toLowerCase().includes('tipped') || msg.text.toLowerCase().includes('donated')))
     );
 
+    if (isStreamService && heldSuper && !overrideAmount) {
+      showToast('Select Viewer Profile', 'Click a real viewer message in chat (not another bot alert) to link this donor.', 'info');
+      return;
+    }
+
     if (isStreamService && !heldSuper && !overrideAmount) {
       // First click on tip bot message: parse cleanly before `Msg:` so numbers in message don't mix
       const text = msg.text || '';
@@ -930,12 +957,18 @@ export default function ChatDashboard({
       }
 
       setHeldSuper(null);
-    } else if (overrideAmount !== undefined) {
+    } else if (
+      overrideAmount !== undefined &&
+      overrideAmount !== null &&
+      String(overrideAmount).trim() !== '' &&
+      String(overrideAmount) !== 'null'
+    ) {
       const parsed = parseAmountString(String(overrideAmount));
-      if (parsed) {
-        finalAmountValue = Math.floor(parsed);
+      if (parsed !== null && !isNaN(parsed)) {
+        finalAmountValue = parsed;
         const sym = detectCurrencySymbol(String(overrideAmount));
-        finalDonationAmount = `${sym}${finalAmountValue}`;
+        const formatted = Number.isInteger(parsed) ? String(parsed) : Number(parsed.toFixed(2)).toString();
+        finalDonationAmount = `${sym}${formatted}`;
       } else {
         finalDonationAmount = String(overrideAmount);
       }
@@ -2150,6 +2183,13 @@ export default function ChatDashboard({
         if (status === 'offline') {
           setStreamStartTimes(prev => {
             const next = { ...prev };
+            delete next[ch];
+            delete next[rawClean];
+            delete next[atClean];
+            delete next[justClean];
+            delete next[lowerCh];
+            delete next[lowerRaw];
+            delete next[lowerAt];
             delete next[`${platform}_${ch}`];
             delete next[`${platform}_${rawClean}`];
             delete next[`${platform}_${atClean}`];
@@ -2235,7 +2275,9 @@ export default function ChatDashboard({
         }));
       },
       (msgId, authorChannelId, deletedBy, channelName, rawSnippetText, timeoutDuration) => {
-        handleRemoteMessageDeleted(msgId, authorChannelId, deletedBy, channelName, rawSnippetText, timeoutDuration);
+        if (handleRemoteMessageDeletedRef.current) {
+          handleRemoteMessageDeletedRef.current(msgId, authorChannelId, deletedBy, channelName, rawSnippetText, timeoutDuration);
+        }
       }
     );
 
@@ -2575,7 +2617,7 @@ export default function ChatDashboard({
         rawTimestamp: Date.now(),
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })
       };
-      setMessages(prev => [...prev, streamerMsg].slice(-300));
+      setMessages(prev => [...prev, streamerMsg].slice(-800));
 
       // Direct YouTube Live Chat API Posting
       if (target.platform === 'youtube') {
@@ -2852,7 +2894,8 @@ export default function ChatDashboard({
           if (tm) actor = tm[1].replace(/^@+/, '').replace(/\.$/, '').trim();
         }
 
-        const targetMsg = messages.find(m => String(m.id) === String(msgId));
+        const liveMessages = messagesRef.current || messages;
+        const targetMsg = liveMessages.find(m => String(m.id) === String(msgId));
         if (targetMsg) {
           const u = (targetMsg.username || '').replace(/^@+/, '').trim().toLowerCase();
           const d = (targetMsg.displayName || '').replace(/^@+/, '').trim().toLowerCase();
@@ -2864,9 +2907,9 @@ export default function ChatDashboard({
 
           if (!actor) {
             // Find recent system moderation event explicitly targeting this message author
-            const modEvent = [...messages].reverse().find(m => 
-              m.isSystemEvent && 
-              m.eventType === 'moderation' && 
+            const modEvent = [...liveMessages].reverse().find(m =>
+              m.isSystemEvent &&
+              m.eventType === 'moderation' &&
               m.eventDetails?.modUser &&
               (
                 (m.eventDetails.targetUser && (
@@ -2886,7 +2929,7 @@ export default function ChatDashboard({
           }
 
           if (!actor) {
-            const modMsg = [...messages].reverse().find(m => 
+            const modMsg = [...liveMessages].reverse().find(m =>
               m.platform === 'youtube' && 
               (
                 (m.badges && (
@@ -2917,6 +2960,7 @@ export default function ChatDashboard({
       handleDeleteUserMessages(authorChannelId, explicitDeletedBy, channelName, rawSnippetText, explicitDuration);
     }
   };
+  handleRemoteMessageDeletedRef.current = handleRemoteMessageDeleted;
 
   const handleDeleteMessage = async (msgOrId, explicitDeletedBy = null) => {
     const msgId = typeof msgOrId === 'object' ? msgOrId.id : msgOrId;
@@ -2973,6 +3017,13 @@ export default function ChatDashboard({
         if (!res.ok || !data.success || data.error) {
           const failReason = data.error || 'YouTube rejected message deletion';
           const isAuthErr = res.status === 401 || data.isAuthExpired || failReason.toLowerCase().includes('expired') || failReason.toLowerCase().includes('signed in');
+          setModeration(prev => {
+            const rolledBackIds = new Set(prev.deletedMessageIds);
+            rolledBackIds.delete(msgId);
+            const rolledBackActors = new Map(prev.deletedByMap || []);
+            rolledBackActors.delete(msgId);
+            return { ...prev, deletedMessageIds: rolledBackIds, deletedByMap: rolledBackActors };
+          });
           setMessages(prev => [
             ...prev,
             {
@@ -3382,6 +3433,11 @@ export default function ChatDashboard({
     const targetEmail = user?.email || (typeof window !== 'undefined' ? localStorage.getItem('prochat_user_email') : null);
     const activeVideoId = settings?.youtubeVideoId || (liveChatId && /^[a-zA-Z0-9_-]{11}$/.test(liveChatId.trim()) ? liveChatId.trim() : (msgObj?.videoId || ''));
 
+    const msgPlatform = (msgObj?.platform || 'youtube').toLowerCase();
+    if (msgPlatform !== 'youtube') {
+      return;
+    }
+
     console.log('[MultiChat] Executing YouTube API timeout user:', cleanUser, 'videoId:', activeVideoId, 'durationSeconds:', durationSeconds);
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || ''}/api/youtube/chat`, {
@@ -3411,8 +3467,16 @@ export default function ChatDashboard({
         console.warn('[MultiChat] YouTube timeout was rejected by YouTube API:', failReason);
         setModeration(prev => {
           const rolledBack = new Map(prev.timedOutUsers || []);
-          targetUsernames.forEach(name => { if (name) rolledBack.delete(name); });
-          return { ...prev, timedOutUsers: rolledBack };
+          const nextActors = new Map(prev.timeoutActorMap || []);
+          const nextDurations = new Map(prev.timeoutDurationMap || []);
+          targetUsernames.forEach(name => {
+            if (name) {
+              rolledBack.delete(name);
+              nextActors.delete(name);
+              nextDurations.delete(name);
+            }
+          });
+          return { ...prev, timedOutUsers: rolledBack, timeoutActorMap: nextActors, timeoutDurationMap: nextDurations };
         });
         setMessages(prev => [
           ...prev,
@@ -3506,57 +3570,67 @@ export default function ChatDashboard({
     const targetEmail = user?.email || (typeof window !== 'undefined' ? localStorage.getItem('prochat_user_email') : null);
     const activeVideoId = settings?.youtubeVideoId || (liveChatId && /^[a-zA-Z0-9_-]{11}$/.test(liveChatId.trim()) ? liveChatId.trim() : (msgObj?.videoId || ''));
 
-    console.log('[MultiChat] Executing YouTube API ban user:', cleanUser, 'videoId:', activeVideoId);
-    try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || ''}/api/youtube/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: user?.id, userEmail: user?.email || targetEmail,
-            channelId: user?.ytCustomHandle || user?.ytChannelId || user?.username,
-            action: 'ban',
-          videoId: activeVideoId,
-          video_id: activeVideoId,
-          targetChannelId: targetChannelId,
-          liveChatId: liveChatId,
-          messageId: msgObj?.id,
-          params: msgObj?.banParams || msgObj?.params || '',
-          banParams: msgObj?.banParams || msgObj?.params || '',
-          menuParams: msgObj?.menuParams || ''
-        })
-      });
-      const data = await res.json();
-      console.log('[MultiChat] YouTube API ban result:', data);
-
-      if (!res.ok || !data.success || data.error) {
-        const failReason = data.error || 'YouTube rejected ban/hide';
-        const isAuthErr = res.status === 401 || data.isAuthExpired || failReason.toLowerCase().includes('expired') || failReason.toLowerCase().includes('signed in');
-        console.warn('[MultiChat] YouTube ban was rejected by YouTube API:', failReason);
-        setModeration(prev => {
-          const rolledBack = new Set(prev.bannedUsers || []);
-          targetUsernames.forEach(name => { if (name) rolledBack.delete(name); });
-          return { ...prev, bannedUsers: rolledBack };
+    const banPlatform = (msgObj?.platform || 'youtube').toLowerCase();
+    let banApiRejected = false;
+    if (banPlatform === 'youtube') {
+      console.log('[MultiChat] Executing YouTube API ban user:', cleanUser, 'videoId:', activeVideoId);
+      try {
+        const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || ''}/api/youtube/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId: user?.id, userEmail: user?.email || targetEmail,
+              channelId: user?.ytCustomHandle || user?.ytChannelId || user?.username,
+              action: 'ban',
+            videoId: activeVideoId,
+            video_id: activeVideoId,
+            targetChannelId: targetChannelId,
+            liveChatId: liveChatId,
+            messageId: msgObj?.id,
+            params: msgObj?.banParams || msgObj?.params || '',
+            banParams: msgObj?.banParams || msgObj?.params || '',
+            menuParams: msgObj?.menuParams || ''
+          })
         });
-        setMessages(prev => [
-          ...prev,
-          {
-            id: 'sys-ban-err-' + Date.now(),
-            platform: msgObj?.platform || 'youtube',
-            channel: msgObj?.channel || 'global',
-            username: 'System',
-            displayName: 'System',
-            text: isAuthErr
-              ? '⚠️ YouTube Session Expired: Please re-link your channel in Settings or Connect YouTube to refresh your moderation credentials.'
-              : `⚠️ YouTube rejected hide/ban for @${cleanUser}: ${failReason}`,
-            isSystemEvent: true,
-            eventType: 'moderation',
-            rawTimestamp: Date.now(),
-            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })
-          }
-        ]);
+        const data = await res.json();
+        console.log('[MultiChat] YouTube API ban result:', data);
+
+        if (!res.ok || !data.success || data.error) {
+          banApiRejected = true;
+          const failReason = data.error || 'YouTube rejected ban/hide';
+          const isAuthErr = res.status === 401 || data.isAuthExpired || failReason.toLowerCase().includes('expired') || failReason.toLowerCase().includes('signed in');
+          console.warn('[MultiChat] YouTube ban was rejected by YouTube API:', failReason);
+          setModeration(prev => {
+            const rolledBack = new Set(prev.bannedUsers || []);
+            targetUsernames.forEach(name => { if (name) rolledBack.delete(name); });
+            return { ...prev, bannedUsers: rolledBack };
+          });
+          setMessages(prev => [
+            ...prev,
+            {
+              id: 'sys-ban-err-' + Date.now(),
+              platform: msgObj?.platform || 'youtube',
+              channel: msgObj?.channel || 'global',
+              username: 'System',
+              displayName: 'System',
+              text: isAuthErr
+                ? '⚠️ YouTube Session Expired: Please re-link your channel in Settings or Connect YouTube to refresh your moderation credentials.'
+                : `⚠️ YouTube rejected hide/ban for @${cleanUser}: ${failReason}`,
+              isSystemEvent: true,
+              eventType: 'moderation',
+              rawTimestamp: Date.now(),
+              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })
+            }
+          ]);
+        }
+      } catch (err) {
+        banApiRejected = true;
+        console.warn('[MultiChat] YouTube API ban error:', err);
       }
-    } catch (err) {
-      console.warn('[MultiChat] YouTube API ban error:', err);
+    }
+
+    if (banApiRejected) {
+      return;
     }
 
     const keysToBan = new Set();
@@ -4690,6 +4764,7 @@ export default function ChatDashboard({
             onHighlightMessage={handleHighlightMessage}
             activeHighlightId={activeHighlightId}
             heldSuper={heldSuper}
+            resolvedStreamerNames={resolvedStreamerNames}
           />
           
           <ChatInput 

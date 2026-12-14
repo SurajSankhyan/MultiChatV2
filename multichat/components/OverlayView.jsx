@@ -36,21 +36,29 @@ const getKickDefaultAvatarUrl = (username, id) => {
   let index = 1;
   const numId = parseInt(id);
   if (numId && !isNaN(numId)) {
-    index = (numId % 8) + 1;
+    index = (numId % 6) + 1;
   } else if (username) {
     let hash = 0;
     const cleanUser = username.toLowerCase();
     for (let i = 0; i < cleanUser.length; i++) {
       hash = cleanUser.charCodeAt(i) + ((hash << 5) - hash);
     }
-    index = (Math.abs(hash) % 8) + 1;
+    index = (Math.abs(hash) % 6) + 1;
   }
-  return `https://kick.com/img/default-profile-pictures/default-avatar-${index}.webp`;
+  return `/kick-default-avatars/default-avatar-${index}.webp`;
 };
 
 const proxifyAvatarUrl = (url) => {
   if (!url || typeof url !== 'string') return url;
   let cleanUrl = url.trim();
+  if (
+    cleanUrl.startsWith('/kick-default-avatars/') ||
+    cleanUrl.startsWith('/api/kick/avatar') ||
+    cleanUrl.startsWith('/icons/') ||
+    cleanUrl.startsWith('data:')
+  ) {
+    return cleanUrl;
+  }
   if (cleanUrl.includes('files.kick.com')) return cleanUrl;
   if (cleanUrl.startsWith('/')) {
     cleanUrl = 'https://kick.com' + cleanUrl;
@@ -129,7 +137,10 @@ function RollingOverlayView() {
     const urlSettings = {};
     if (query.has('theme')) urlSettings.theme = query.get('theme');
     if (query.has('chatStyle')) urlSettings.chatStyle = query.get('chatStyle');
-    if (query.has('textSize')) urlSettings.textSize = parseInt(query.get('textSize'));
+    if (query.has('textSize')) {
+      const parsedTextSize = parseInt(query.get('textSize'), 10);
+      if (!isNaN(parsedTextSize) && parsedTextSize > 0) urlSettings.textSize = parsedTextSize;
+    }
     if (query.has('fontFamily')) urlSettings.fontFamily = query.get('fontFamily');
     if (query.has('showTimestamps')) urlSettings.showTimestamps = query.get('showTimestamps') === 'true';
     if (query.has('showIcons')) urlSettings.showIcons = query.get('showIcons') === 'true';
@@ -150,7 +161,10 @@ function RollingOverlayView() {
     
     if (query.has('hideBotMessages')) urlSettings.hideBotMessages = query.get('hideBotMessages') === 'true';
     if (query.has('randomNameColors')) urlSettings.randomNameColors = query.get('randomNameColors') !== 'false';
-    if (query.has('overlayFadeTime')) urlSettings.overlayFadeTime = parseInt(query.get('overlayFadeTime'));
+    if (query.has('overlayFadeTime')) {
+      const parsedFade = parseInt(query.get('overlayFadeTime'), 10);
+      if (!isNaN(parsedFade) && parsedFade >= 0) urlSettings.overlayFadeTime = parsedFade;
+    }
     if (query.has('overlayTextOutline')) urlSettings.overlayTextOutline = query.get('overlayTextOutline') !== 'false';
     if (query.has('overlayTextShadow')) urlSettings.overlayTextShadow = query.get('overlayTextShadow');
     if (query.has('customCss')) urlSettings.overlayCustomCss = query.get('customCss');
@@ -604,12 +618,19 @@ function RollingOverlayView() {
     return name;
   };
 
-  // Parse active channels list
+  // Parse active channels list safely
   const activeChannels = channelsParam
-    ? channelsParam.split(',').map((item, index) => {
-        const [platform, name] = item.split(':');
-        return { id: index, platform, name: name.trim() };
-      })
+    ? channelsParam
+        .split(',')
+        .map((item, index) => {
+          const colonIdx = item.indexOf(':');
+          if (colonIdx <= 0) return null;
+          const platform = item.slice(0, colonIdx).trim();
+          const name = item.slice(colonIdx + 1).trim();
+          if (!platform || !name) return null;
+          return { id: index, platform, name };
+        })
+        .filter(Boolean)
     : [];
 
   // Dynamically load Google Font in head
@@ -644,11 +665,19 @@ function RollingOverlayView() {
     document.body.style.background = 'transparent';
   }, [theme]);
 
+  const hideBotMessagesRef = React.useRef(hideBotMessages);
+  const overlayFadeTimeRef = React.useRef(overlayFadeTime);
   useEffect(() => {
+    hideBotMessagesRef.current = hideBotMessages;
+    overlayFadeTimeRef.current = overlayFadeTime;
+  }, [hideBotMessages, overlayFadeTime]);
+
+  useEffect(() => {
+    const activeTimers = new Set();
 
     const handleNewMessage = (msg) => {
       // Bot message filtering
-      if (hideBotMessages) {
+      if (hideBotMessagesRef.current) {
         const nameLower = (msg.username || '').toLowerCase();
         const displayLower = (msg.displayName || '').toLowerCase();
         const isBot = nameLower.endsWith('bot') || 
@@ -688,23 +717,28 @@ function RollingOverlayView() {
       });
       
       // Auto-fade timer: only trigger if overlayFadeTime > 0
-      if (overlayFadeTime > 0) {
-        setTimeout(() => {
+      const currentFadeTime = overlayFadeTimeRef.current;
+      if (currentFadeTime > 0) {
+        const t1 = setTimeout(() => {
+          activeTimers.delete(t1);
           setFadingMsgIds(prev => {
             const next = new Set(prev);
             next.add(msg.id);
             return next;
           });
-        }, overlayFadeTime * 1000);
+        }, currentFadeTime * 1000);
+        activeTimers.add(t1);
 
-        setTimeout(() => {
+        const t2 = setTimeout(() => {
+          activeTimers.delete(t2);
           setMessages(prev => prev.filter(m => m.id !== msg.id));
           setFadingMsgIds(prev => {
             const next = new Set(prev);
             next.delete(msg.id);
             return next;
           });
-        }, (overlayFadeTime + 1) * 1000);
+        }, (currentFadeTime + 1) * 1000);
+        activeTimers.add(t2);
       }
     };
 
@@ -764,6 +798,8 @@ function RollingOverlayView() {
     }
 
     return () => {
+      activeTimers.forEach((t) => clearTimeout(t));
+      activeTimers.clear();
       if (twitchClient) twitchClient.disconnect();
       if (kickClient) kickClient.disconnect();
       if (youtubeClient) youtubeClient.disconnect();
@@ -1198,7 +1234,7 @@ function RollingOverlayView() {
           </clipPath>
         </defs>
       </svg>
-      <HighlightOverlay />
+      <HighlightOverlay embedded />
     </div>
   );
 }
