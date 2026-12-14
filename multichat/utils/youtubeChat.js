@@ -685,7 +685,18 @@ export class YoutubeChatClient {
       }
     } catch (e) {}
 
+    const primaryInfo = dataJson?.contents?.twoColumnWatchNextResults?.results?.results?.contents
+      ?.find(c => c.videoPrimaryInfoRenderer)?.videoPrimaryInfoRenderer;
+    const vvr = primaryInfo?.viewCount?.videoViewCountRenderer;
+    const vvrText = (vvr?.viewCount?.simpleText || vvr?.viewCount?.runs?.map(r => r.text).join('') || '').toLowerCase();
+    const dtPrimaryStr = (primaryInfo?.dateText?.simpleText || primaryInfo?.dateText?.runs?.map(r => r.text).join('') || '');
+    const isEndedByPrimary = Boolean(
+      (vvr && !vvr.isLive && /\bviews?\b/i.test(vvrText) && !/watching|waiting/i.test(vvrText)) ||
+      /streamed\s+live/i.test(dtPrimaryStr)
+    );
+
     const isExplicitOffline = 
+      isEndedByPrimary ||
       html.includes('"status":"LIVE_STREAM_OFFLINE"') ||
       html.includes('"reason":"This live stream has ended."') ||
       html.includes('This live stream has ended') ||
@@ -697,6 +708,7 @@ export class YoutubeChatClient {
     let isLive = !isExplicitOffline && (
       (playerJson?.videoDetails?.isLive === true) ||
       (playerJson?.microformat?.playerMicroformatRenderer?.liveBroadcastDetails?.isLiveNow === true) ||
+      (vvr?.isLive === true) ||
       html.includes('BADGE_STYLE_TYPE_LIVE_NOW') ||
       html.includes('THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE') ||
       html.includes('"label":"LIVE"') ||
@@ -742,9 +754,6 @@ export class YoutubeChatClient {
       }
     }
 
-    const primaryInfo = dataJson?.contents?.twoColumnWatchNextResults?.results?.results?.contents
-      ?.find(c => c.videoPrimaryInfoRenderer)?.videoPrimaryInfoRenderer;
-
     // Extract concurrent viewers from html (ONLY if isLive)
     if (isLive) {
       // 1. Strict concurrent viewers from playerJson microformat (never cumulative videoDetails.viewCount)
@@ -758,18 +767,17 @@ export class YoutubeChatClient {
         }
       }
 
-      // 2. Live concurrent viewers from ytInitialData videoViewCountRenderer ("originalViewCount" / "watching now")
-      if (!viewers && primaryInfo?.viewCount?.videoViewCountRenderer) {
-        const vvr = primaryInfo.viewCount.videoViewCountRenderer;
+      // 2. Live concurrent viewers from ytInitialData videoViewCountRenderer (only when live / watching now)
+      if (!viewers && vvr && (vvr.isLive === true || /watching|waiting/i.test(vvrText))) {
         const vText = vvr.originalViewCount || vvr.extraShortViewCount?.simpleText || vvr.viewCount?.simpleText || vvr.viewCount?.runs?.map(r => r.text).join('') || '';
         const parsedV = parseViewerCountString(String(vText));
         if (parsedV > 0) viewers = parsedV;
       }
 
       // 3. Direct regex for "concurrentViewers" or "originalViewCount" in html
-      if (!viewers) {
+      if (!viewers && !isEndedByPrimary) {
         const directMatch = html.match(/"concurrentViewers"\s*:\s*"?(\d+)"?/i) ||
-                            html.match(/"originalViewCount"\s*:\s*"?(\d+)"?/i);
+                            (!vvr ? html.match(/"originalViewCount"\s*:\s*"?(\d+)"?/i) : null);
         if (directMatch && directMatch[1]) {
           const parsedV = parseInt(directMatch[1], 10);
           if (!isNaN(parsedV) && parsedV > 0) viewers = parsedV;

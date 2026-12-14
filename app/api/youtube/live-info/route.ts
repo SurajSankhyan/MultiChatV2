@@ -220,7 +220,18 @@ function parseHtmlMetadata(html: string) {
     }
   } catch (e) {}
 
+  const primaryInfo = dataJson?.contents?.twoColumnWatchNextResults?.results?.results?.contents
+    ?.find((c: any) => c.videoPrimaryInfoRenderer)?.videoPrimaryInfoRenderer;
+  const vvr = primaryInfo?.viewCount?.videoViewCountRenderer;
+  const vvrText = (vvr?.viewCount?.simpleText || vvr?.viewCount?.runs?.map((r: any) => r.text).join('') || '').toLowerCase();
+  const dateTextStr = primaryInfo?.dateText?.simpleText || primaryInfo?.dateText?.runs?.map((r: any) => r.text).join('') || '';
+  const isEndedByPrimary = Boolean(
+    (vvr && !vvr.isLive && /\bviews?\b/i.test(vvrText) && !/watching|waiting/i.test(vvrText)) ||
+    /streamed\s+live/i.test(dateTextStr)
+  );
+
   const isExplicitOffline = 
+    isEndedByPrimary ||
     html.includes('"status":"LIVE_STREAM_OFFLINE"') ||
     html.includes('"reason":"This live stream has ended."') ||
     html.includes('This live stream has ended') ||
@@ -234,6 +245,7 @@ function parseHtmlMetadata(html: string) {
   const isLive = !isExplicitOffline && (
     playerJson?.videoDetails?.isLive === true ||
     liveDetails?.isLiveNow === true ||
+    vvr?.isLive === true ||
     html.includes('"isLive":true') || 
     html.includes('"isLiveNow":true') ||
     html.includes('BADGE_STYLE_TYPE_LIVE_NOW') ||
@@ -249,11 +261,7 @@ function parseHtmlMetadata(html: string) {
   let candidateTime: any = liveDetails?.actualStartTime || liveDetails?.startTimestamp || (startDateMatch ? startDateMatch[1] : null);
   let { startTime, isExact } = parseCandidateTimestamp(candidateTime);
 
-  const primaryInfo = dataJson?.contents?.twoColumnWatchNextResults?.results?.results?.contents
-    ?.find((c: any) => c.videoPrimaryInfoRenderer)?.videoPrimaryInfoRenderer;
-
   if (!startTime && isLive) {
-    const dateTextStr = primaryInfo?.dateText?.simpleText || primaryInfo?.dateText?.runs?.map((r: any) => r.text).join('') || '';
     const relMs = parseRelativeStartDateText(dateTextStr);
     if (relMs) {
       startTime = relMs;
@@ -270,18 +278,17 @@ function parseHtmlMetadata(html: string) {
       if (!isNaN(parsedV) && parsedV > 0) viewers = parsedV;
     }
 
-    // 2. Concurrent viewers from ytInitialData videoViewCountRenderer (most accurate live watching count!)
-    if (!viewers && primaryInfo?.viewCount?.videoViewCountRenderer) {
-      const vvr = primaryInfo.viewCount.videoViewCountRenderer;
+    // 2. Concurrent viewers from ytInitialData videoViewCountRenderer (only when live / watching now)
+    if (!viewers && vvr && (vvr.isLive === true || /watching|waiting/i.test(vvrText))) {
       const vText = vvr.originalViewCount || vvr.extraShortViewCount?.simpleText || vvr.viewCount?.simpleText || vvr.viewCount?.runs?.map((r: any) => r.text).join('') || '';
       const parsedV = parseViewerCountString(String(vText));
       if (parsedV > 0) viewers = parsedV;
     }
 
-    // 3. Direct regex for "concurrentViewers" or "originalViewCount" in html
-    if (!viewers) {
+    // 3. Direct regex for "concurrentViewers" or live "originalViewCount" in html
+    if (!viewers && !isEndedByPrimary) {
       const directMatch = html.match(/"concurrentViewers"\s*:\s*"?(\d+)"?/i) ||
-                          html.match(/"originalViewCount"\s*:\s*"?(\d+)"?/i);
+                          (!vvr ? html.match(/"originalViewCount"\s*:\s*"?(\d+)"?/i) : null);
       if (directMatch && directMatch[1]) {
         const parsedV = parseInt(directMatch[1], 10);
         if (!isNaN(parsedV) && parsedV > 0) viewers = parsedV;
@@ -597,14 +604,22 @@ async function fetchNextLiveMetadata(videoId: string, cookie?: string) {
     const primaryInfo = results.find((c: any) => c.videoPrimaryInfoRenderer)?.videoPrimaryInfoRenderer;
     const secondaryInfo = results.find((c: any) => c.videoSecondaryInfoRenderer)?.videoSecondaryInfoRenderer;
     const vvr = primaryInfo?.viewCount?.videoViewCountRenderer;
-    const isLive = Boolean(vvr?.isLive === true || rawText.includes('"liveChatRenderer"')) && !rawText.includes('"liveChatReplayRenderer"');
-    const vText = vvr?.originalViewCount || vvr?.extraShortViewCount?.simpleText || vvr?.viewCount?.simpleText || vvr?.viewCount?.runs?.map((r: any) => r.text).join('') || '';
-    const viewers = isLive ? parseViewerCountString(String(vText)) : 0;
-    const likes = extractLikesFromYtInitialData(json, rawText);
+    const vvrText = (vvr?.viewCount?.simpleText || vvr?.viewCount?.runs?.map((r: any) => r.text).join('') || '').toLowerCase();
     const dateTextStr = primaryInfo?.dateText?.simpleText || primaryInfo?.dateText?.runs?.map((r: any) => r.text).join('') || '';
+    const isEndedByPrimary = Boolean(
+      (vvr && !vvr.isLive && /\bviews?\b/i.test(vvrText) && !/watching|waiting/i.test(vvrText)) ||
+      /streamed\s+live/i.test(dateTextStr)
+    );
+    const isLive = !isEndedByPrimary && Boolean(vvr?.isLive === true || rawText.includes('"liveChatRenderer"')) && !rawText.includes('"liveChatReplayRenderer"');
+    const vText = (vvr && (vvr.isLive === true || /watching|waiting/i.test(vvrText)))
+      ? (vvr.originalViewCount || vvr.extraShortViewCount?.simpleText || vvr.viewCount?.simpleText || vvr.viewCount?.runs?.map((r: any) => r.text).join('') || '')
+      : '';
+    const viewers = isLive && vText ? parseViewerCountString(String(vText)) : 0;
+    const likes = extractLikesFromYtInitialData(json, rawText);
     const relStartTime = isLive ? parseRelativeStartDateText(dateTextStr) : null;
     const title = primaryInfo?.title?.runs?.map((r: any) => r.text).join('') || primaryInfo?.title?.simpleText || '';
-    const author = secondaryInfo?.owner?.videoOwnerRenderer?.title?.runs?.map((r: any) => r.text).join('') || '';
+    const author = secondaryInfo?.owner?.videoOwnerRenderer?.title?.runs?.map((r: any) => r.text).join('') ||
+                   json?.playerOverlays?.playerOverlayRenderer?.videoDetails?.playerOverlayVideoDetailsRenderer?.subtitle?.runs?.[0]?.text || '';
     return { isLive, viewers, likes, startTime: relStartTime, title, author };
   } catch (e) {
     return null;
