@@ -77,9 +77,24 @@ export async function proxy(request: NextRequest) {
     return redirectResponse;
   };
 
+  const clearAuthCookiesOn = (res: NextResponse) => {
+    res.cookies.set(MULTICHAT_TOKEN_COOKIE, '', { path: '/', maxAge: 0 });
+    request.cookies.getAll().forEach((c) => {
+      if (c.name.startsWith('sb-')) {
+        res.cookies.set(c.name, '', { path: '/', maxAge: 0 });
+      }
+    });
+    return res;
+  };
+
   const {
     data: { user },
+    error: authUserError,
   } = await authSupabase.auth.getUser();
+
+  if (authUserError && !user) {
+    clearAuthCookiesOn(response);
+  }
 
   const isAuthPage =
     pathname.startsWith('/login') ||
@@ -105,7 +120,7 @@ export async function proxy(request: NextRequest) {
     } else {
       loginUrl.searchParams.set('next', '/dashboard');
     }
-    return redirectWithCookies(loginUrl);
+    return clearAuthCookiesOn(redirectWithCookies(loginUrl));
   }
 
   // Resolve registration completeness from Central Auth metadata or Central Auth users table
@@ -188,14 +203,7 @@ export async function proxy(request: NextRequest) {
         .maybeSingle();
 
       if (appUser?.is_banned) {
-        const bannedRes = NextResponse.redirect(new URL('/login?error=banned', request.url));
-        bannedRes.cookies.set(MULTICHAT_TOKEN_COOKIE, '', { path: '/', maxAge: 0 });
-        request.cookies.getAll().forEach((c) => {
-          if (c.name.startsWith('sb-')) {
-            bannedRes.cookies.set(c.name, '', { path: '/', maxAge: 0 });
-          }
-        });
-        return bannedRes;
+        return clearAuthCookiesOn(NextResponse.redirect(new URL('/login?error=banned', request.url)));
       }
     }
   }

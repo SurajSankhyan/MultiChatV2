@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import ChatDashboard from './components/ChatDashboard';
 import OverlayView from './components/OverlayView';
 import { TooltipProvider } from './components/ui/interfaces-tooltip';

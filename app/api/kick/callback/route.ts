@@ -11,10 +11,12 @@ function emailToUuid(email: string): string {
 
 function getCanonicalOrigin(request: Request): string {
   const forwardedHost = request.headers.get('x-forwarded-host') || request.headers.get('host');
-  const forwardedProto = request.headers.get('x-forwarded-proto') || 'https';
+  const rawProto = request.headers.get('x-forwarded-proto') || '';
   if (forwardedHost) {
     const host = forwardedHost.split(',')[0].trim();
-    return `${forwardedProto}://${host}`;
+    const isLocal = host.startsWith('localhost') || host.startsWith('127.');
+    const proto = rawProto ? rawProto.split(',')[0].trim() : isLocal ? 'http' : 'https';
+    return `${proto}://${host}`;
   }
 
   const url = new URL(request.url);

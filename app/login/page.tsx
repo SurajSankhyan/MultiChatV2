@@ -335,17 +335,32 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
           window.history.pushState({ incompleteSignup: true }, '', window.location.href);
         }
       } else {
+        if (errorParam === 'banned') {
+          await signOutAll().catch(() => {});
+          return;
+        }
+
+        const {
+          data: { user: verifiedUser },
+          error: verifyErr,
+        } = await supabase.auth.getUser();
+        if (!active) return;
+
+        if (verifyErr || !verifiedUser) {
+          const { data: { session: staleSession } } = await supabase.auth.getSession();
+          if (staleSession) {
+            await signOutAll().catch(() => {});
+          }
+          return;
+        }
+
         const {
           data: { session },
         } = await supabase.auth.getSession();
         if (!active) return;
 
-        const user = session?.user;
+        const user = verifiedUser;
         if (user) {
-          if (errorParam === 'banned') {
-            await signOutAll().catch(() => {});
-            return;
-          }
           const { data: existingUser } = await supabase
             .from('users')
             .select('username, country')

@@ -57,10 +57,11 @@ export default function DashboardPage() {
       localStorage.getItem('prochat_kick_username') ||
       localStorage.getItem('prochat_kick_auth_token') ||
       document.cookie.includes('prochat_kick_username') ||
+      document.cookie.includes('sb-') ||
       Object.keys(localStorage).some(k => k.startsWith('sb-') && k.endsWith('-auth-token'))
     );
 
-    supabase.auth.getSession().then(({ data: { session }, error }) => {
+    supabase.auth.getSession().then(async ({ data: { session } }) => {
       if (!mounted) return;
       if (session?.user) {
         getMultiChatAccessToken().catch(() => {});
@@ -69,9 +70,13 @@ export default function DashboardPage() {
       if (hasLocalUser) {
         return;
       }
-      if (!hasLocalUser) {
-        router.push('/login?next=/dashboard');
+      const { data: { user: verifiedUser } } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+      if (!mounted) return;
+      if (verifiedUser) {
+        getMultiChatAccessToken().catch(() => {});
+        return;
       }
+      router.push('/login?next=/dashboard');
     }).catch(err => {
       console.warn('[Dashboard] Auth check error:', err);
     });
