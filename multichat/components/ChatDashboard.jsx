@@ -48,7 +48,8 @@ import {
   SidebarOpenedIcon,
   SidebarClosedIcon,
   ChattersIcon,
-  SettingsIcon
+  SettingsIcon,
+  YoutubeJewelIcon
 } from './CustomIcons';
 import ChatFeed, { checkIsMentioned, GLOBAL_AVATAR_CACHE } from './ChatFeed';
 import ChatInput from './ChatInput';
@@ -259,6 +260,22 @@ export const formatUptime = (seconds) => {
   return `${hrs}:${mins}:${secs}`;
 };
 
+const isYoutubeShortsChannel = (shortsSet, ch) => {
+  if (!ch || ch.platform !== 'youtube' || !shortsSet || shortsSet.size === 0) return false;
+  const raw = String(ch.name || '').trim();
+  const clean = raw.toLowerCase().replace(/^@+/, '');
+  const noAt = raw.toLowerCase().replace('@', '');
+  const lower = raw.toLowerCase();
+  const vid = ch.videoId ? String(ch.videoId).trim() : '';
+  return (
+    shortsSet.has(clean) ||
+    shortsSet.has(noAt) ||
+    shortsSet.has(lower) ||
+    shortsSet.has(raw) ||
+    (vid ? (shortsSet.has(vid.toLowerCase()) || shortsSet.has(vid)) : false)
+  );
+};
+
 export const StreamUptimeBadge = React.memo(function StreamUptimeBadge({
   activeChannels,
   streamStartTimes,
@@ -312,7 +329,7 @@ export const StreamUptimeBadge = React.memo(function StreamUptimeBadge({
         const rawClean = ch.name.toLowerCase().replace('@', '').trim();
         const lowerName = ch.name.toLowerCase();
         const status = (platformStatuses && (platformStatuses[`${ch.platform}_${cleanName}`] || platformStatuses[`${ch.platform}_${rawClean}`] || platformStatuses[`${ch.platform}_${lowerName}`] || platformStatuses[ch.platform])) || '';
-        const isShorts = ch.platform === 'youtube' && (youtubeShortsChannels?.has(cleanName) || youtubeShortsChannels?.has(rawClean));
+        const isShorts = isYoutubeShortsChannel(youtubeShortsChannels, ch);
         const displayPlatform = isShorts ? 'youtube_shorts' : ch.platform;
         const realCount = (streamViewers && (streamViewers[`${ch.platform}_${cleanName}`] ?? streamViewers[`${ch.platform}_${rawClean}`] ?? streamViewers[`${ch.platform}_@${cleanName}`] ?? streamViewers[`${ch.platform}_${ch.name}`] ?? streamViewers[`${ch.platform}_${lowerName}`])) ?? 0;
 
@@ -391,6 +408,7 @@ export default function ChatDashboard({
   initialOpenSettings = false
 }) {
   const [toast, setToast] = useState({ open: false, title: '', message: '', variant: 'info' });
+  const [youtubeExactOrientations, setYoutubeExactOrientations] = useState({});
   const toastTimerRef = useRef(null);
   const showToast = React.useCallback((title, message, variant = 'info') => {
     setToast({ open: true, title, message, variant });
@@ -522,6 +540,18 @@ export default function ChatDashboard({
   const getChannelDisplayName = useCallback((ch) => {
     if (!ch) return '';
     const cleanName = ch.name.toLowerCase().replace(/^@+/, '').trim();
+    const rawNoAt = ch.name.toLowerCase().replace('@', '').trim();
+    const exactOrient = youtubeExactOrientations[cleanName] ?? youtubeExactOrientations[rawNoAt];
+    const applyOrientationSuffix = (label) => {
+      if (!label || ch.platform !== 'youtube' || exactOrient === undefined) return label;
+      if (exactOrient === true && /\s*\(Horizontal\)$/i.test(label)) {
+        return label.replace(/\s*\(Horizontal\)$/i, ' (Vertical)');
+      }
+      if (exactOrient === false && /\s*\(Vertical\)$/i.test(label)) {
+        return label.replace(/\s*\(Vertical\)$/i, ' (Horizontal)');
+      }
+      return label;
+    };
 
     // 1. Prioritize logged-in user verified channel title for user's own channel
     if (user) {
@@ -540,17 +570,17 @@ export default function ChatDashboard({
 
     // 2. Check explicit ch.displayName (e.g. "DaddyJiPlayz (Vertical)" or "DaddyJiPlayz (Horizontal)")
     if (ch.displayName && !ch.displayName.toLowerCase().includes('404') && !ch.displayName.startsWith('@')) {
-      return ch.displayName.replace(/^@+/, '');
+      return applyOrientationSuffix(ch.displayName.replace(/^@+/, ''));
     }
 
     // 3. Check resolvedStreamerNames map
     const resolved = resolvedStreamerNames[cleanName];
     if (resolved && !resolved.toLowerCase().includes('404') && !resolved.toLowerCase().includes('not found') && resolved.toLowerCase() !== 'youtube') {
-      return resolved.replace(/^@+/, '');
+      return applyOrientationSuffix(resolved.replace(/^@+/, ''));
     }
 
     return ch.name.replace(/^@+/, '');
-  }, [resolvedStreamerNames, user]);
+  }, [resolvedStreamerNames, user, youtubeExactOrientations]);
 
   const getChannelUrl = (ch) => {
     if (!ch) return null;
@@ -1282,7 +1312,7 @@ export default function ChatDashboard({
         const saved = localStorage.getItem('prochat_cached_youtube_shorts_channels');
         if (saved) {
           const arr = JSON.parse(saved);
-          if (Array.isArray(arr)) return new Set(arr);
+          if (Array.isArray(arr)) return new Set(arr.map(s => String(s).toLowerCase()));
         }
       } catch (e) {}
     }
@@ -1378,10 +1408,39 @@ export default function ChatDashboard({
                     const hasVerticalTitle = liveStreams.some(s => s.title.toLowerCase().includes('vertical') || s.title.toLowerCase().includes('shorts'));
 
                     const streamsToAdd = liveStreams.length > 2 ? liveStreams.slice(0, 2) : liveStreams;
+
+                    // Resolve true orientation via live-info before falling back to list-order guess
+                    let detectedOrientationByVid = {};
+                    if (streamsToAdd.length > 1 && !hasVerticalTitle) {
+                      try {
+                        const infos = await Promise.all(
+                          streamsToAdd.map(async (st) => {
+                            try {
+                              const r = await fetch(`/api/youtube/live-info?videoId=${encodeURIComponent(st.vid)}`, { cache: 'no-store' });
+                              if (r.ok) {
+                                const j = await r.json();
+                                return { vid: st.vid, isShorts: !!j.isShorts, isExactOrientation: !!j.isExactOrientation };
+                              }
+                            } catch {}
+                            return { vid: st.vid, isShorts: false, isExactOrientation: false };
+                          })
+                        );
+                        const hasAnyExactOrTrue = infos.some(i => i.isExactOrientation || i.isShorts);
+                        if (hasAnyExactOrTrue) {
+                          infos.forEach(i => { detectedOrientationByVid[i.vid] = i.isShorts; });
+                        }
+                      } catch {}
+                    }
+
                     streamsToAdd.forEach((stream, idx) => {
-                      const isVertical = stream.title.toLowerCase().includes('vertical') || 
-                                         stream.title.toLowerCase().includes('shorts') || 
-                                         (streamsToAdd.length > 1 && !hasVerticalTitle && idx === 0);
+                      const hasDetected = Object.prototype.hasOwnProperty.call(detectedOrientationByVid, stream.vid);
+                      const isVertical = hasDetected
+                        ? detectedOrientationByVid[stream.vid]
+                        : (
+                            stream.title.toLowerCase().includes('vertical') ||
+                            stream.title.toLowerCase().includes('shorts') ||
+                            (streamsToAdd.length > 1 && !hasVerticalTitle && idx === 0)
+                          );
 
                       let displayName = baseHandle;
                       if (liveStreams.length > 1) {
@@ -1392,8 +1451,7 @@ export default function ChatDashboard({
 
                       if (isVertical) {
                         setYoutubeShortsChannels(prev => {
-                          const next = new Set(prev);
-                          next.add(stream.vid);
+                          const next = new Set(Array.from(prev, s => String(s).toLowerCase()));
                           next.add(stream.vid.toLowerCase());
                           try { localStorage.setItem('prochat_cached_youtube_shorts_channels', JSON.stringify(Array.from(next))); } catch (e) {}
                           return next;
@@ -1676,7 +1734,6 @@ export default function ChatDashboard({
           // Auto-trigger live native Super Chats, Gifts & Memberships; ignore unmapped bots,
           // while already-mapped tip bot donor names refresh username/DP & auto-launch immediately.
           if (
-            cfg.highlightOverlayType === 'youtube-superchat' &&
             cfg.ytSuperchatAutoTrigger !== false &&
             handleHighlightMessageRef.current
           ) {
@@ -2198,27 +2255,25 @@ export default function ChatDashboard({
         }
         if (metadata && metadata.isShorts !== undefined) {
           setYoutubeShortsChannels(prev => {
-            const next = new Set(prev);
+            const next = new Set(Array.from(prev, s => String(s).toLowerCase()));
+            const targets = [ch, rawClean, atClean, justClean, lowerCh, lowerRaw, lowerAt]
+              .filter(Boolean)
+              .map(s => String(s).toLowerCase());
             if (metadata.isShorts) {
-              next.add(ch);
-              next.add(rawClean);
-              next.add(atClean);
-              next.add(justClean);
-              next.add(lowerCh);
-              next.add(lowerRaw);
-              next.add(lowerAt);
+              targets.forEach(t => next.add(t));
             } else {
-              next.delete(ch);
-              next.delete(rawClean);
-              next.delete(atClean);
-              next.delete(justClean);
-              next.delete(lowerCh);
-              next.delete(lowerRaw);
-              next.delete(lowerAt);
+              targets.forEach(t => next.delete(t));
             }
             try { localStorage.setItem('prochat_cached_youtube_shorts_channels', JSON.stringify(Array.from(next))); } catch (e) {}
             return next;
           });
+          if (metadata.isExactShorts || metadata.isShorts === true) {
+            setYoutubeExactOrientations(prev => ({
+              ...prev,
+              [lowerRaw]: !!metadata.isShorts,
+              [lowerCh]: !!metadata.isShorts
+            }));
+          }
         }
       } else if (status === 'offline' || status === 'disconnected') {
         if (status === 'offline') {
@@ -2280,17 +2335,21 @@ export default function ChatDashboard({
             return next;
           });
           setYoutubeShortsChannels(prev => {
-            const next = new Set(prev);
-            next.delete(ch);
-            next.delete(rawClean);
-            next.delete(atClean);
-            next.delete(justClean);
-            next.delete(lowerCh);
-            next.delete(lowerRaw);
-            next.delete(lowerAt);
+            const next = new Set(Array.from(prev, s => String(s).toLowerCase()));
+            [ch, rawClean, atClean, justClean, lowerCh, lowerRaw, lowerAt]
+              .filter(Boolean)
+              .forEach(t => next.delete(String(t).toLowerCase()));
             try { localStorage.setItem('prochat_cached_youtube_shorts_channels', JSON.stringify(Array.from(next))); } catch (e) {}
             return next;
           });
+          if (status === 'offline') {
+            setYoutubeExactOrientations(prev => {
+              const next = { ...prev };
+              delete next[lowerRaw];
+              delete next[lowerCh];
+              return next;
+            });
+          }
         }
       }
     };
@@ -4009,6 +4068,7 @@ export default function ChatDashboard({
   const [likesDisplayMode, setLikesDisplayMode] = useState('individual'); // 'individual' | 'combined' | 'hidden'
   const [superchatDisplayMode, setSuperchatDisplayMode] = useState('amount'); // 'amount' | 'hidden'
   const [membershipDisplayMode, setMembershipDisplayMode] = useState('count'); // 'count' | 'hidden'
+  const [jewelsDisplayMode, setJewelsDisplayMode] = useState('count'); // 'count' | 'hidden'
   const [participantFilter, setParticipantFilter] = useState('all');
 
   // Memoized counts — only recalculate when uniqueChatters changes
@@ -4050,7 +4110,7 @@ export default function ChatDashboard({
       const rawClean = ch.name.toLowerCase().replace('@', '').trim();
       const lowerName = ch.name.toLowerCase();
       const status = platformStatuses[`${ch.platform}_${cleanName}`] || platformStatuses[`${ch.platform}_${rawClean}`] || platformStatuses[`${ch.platform}_${lowerName}`] || platformStatuses[ch.platform];
-      const isShorts = ch.platform === 'youtube' && (youtubeShortsChannels.has(cleanName) || youtubeShortsChannels.has(rawClean));
+      const isShorts = isYoutubeShortsChannel(youtubeShortsChannels, ch);
       const displayPlatform = isShorts ? 'youtube_shorts' : ch.platform;
 
       // 1. Calculate watchers count for this channel
@@ -4110,6 +4170,13 @@ export default function ChatDashboard({
 
   const handleMembershipClick = () => {
     setMembershipDisplayMode(prev => {
+      if (prev === 'count') return 'hidden';
+      return 'count';
+    });
+  };
+
+  const handleJewelsClick = () => {
+    setJewelsDisplayMode(prev => {
       if (prev === 'count') return 'hidden';
       return 'count';
     });
@@ -4180,23 +4247,34 @@ export default function ChatDashboard({
 
   const currencySymbol = settings.superchatCurrency || '₹';
 
-  const { liveSuperchatTotal, liveSuperchatCount, liveMembershipCount } = useMemo(() => {
+  const { liveSuperchatTotal, liveSuperchatCount, liveMembershipCount, liveJewelsTotal, liveJewelsCount } = useMemo(() => {
     let sum = 0;
     let count = 0;
     let memberCount = 0;
+    let jewelsSum = 0;
+    let jewelsCount = 0;
     messages.forEach(msg => {
-      if (msg.platform === 'youtube' && msg.isSystemEvent) {
-        if (msg.eventType === 'donation') {
+      if (msg.platform === 'youtube') {
+        if (msg.isSystemEvent && msg.eventType === 'donation') {
           const amt = convertDonationToTargetCurrency(msg.eventDetails?.amount, currencySymbol);
           sum += amt;
           count += 1;
-        } else if (msg.eventType === 'subscription' || msg.eventType === 'membership') {
+        } else if (msg.isSystemEvent && (msg.eventType === 'subscription' || msg.eventType === 'membership')) {
           const gifts = msg.eventDetails?.giftCount || 1;
           memberCount += gifts;
+        } else {
+          const rawJewels = msg.giftDetails?.jewels ?? msg.eventDetails?.jewels ?? null;
+          if (rawJewels !== null && rawJewels !== undefined && rawJewels !== '' && (msg.isGift || msg.eventType === 'gift' || msg.giftDetails)) {
+            const parsedJewels = parseInt(String(rawJewels).replace(/[^\d]/g, ''), 10);
+            if (!isNaN(parsedJewels) && parsedJewels > 0) {
+              jewelsSum += parsedJewels;
+              jewelsCount += 1;
+            }
+          }
         }
       }
     });
-    return { liveSuperchatTotal: sum, liveSuperchatCount: count, liveMembershipCount: memberCount };
+    return { liveSuperchatTotal: sum, liveSuperchatCount: count, liveMembershipCount: memberCount, liveJewelsTotal: jewelsSum, liveJewelsCount: jewelsCount };
   }, [messages, currencySymbol]);
 
   const formatSuperchatAmount = (val) => {
@@ -4360,6 +4438,19 @@ export default function ChatDashboard({
                         <span>{liveMembershipCount}</span>
                       )}
                     </div>
+                    {hasAnyLive && liveJewelsTotal > 0 && (
+                      <>
+                        <div className="metric-pill-divider" />
+                        <div className="metric-pill-section" onClick={handleJewelsClick}>
+                          <YoutubeJewelIcon size={14} />
+                          {jewelsDisplayMode === 'hidden' ? (
+                            <span>--</span>
+                          ) : (
+                            <span>{liveJewelsTotal.toLocaleString('en-US')}</span>
+                          )}
+                        </div>
+                      </>
+                    )}
                   </>
                 )}
               </div>
@@ -4402,7 +4493,7 @@ export default function ChatDashboard({
                       }
                       return (
                         <div key={ch.id} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <PlatformLogo platform={ch.platform} size={12} />
+                          <PlatformLogo platform={ch.platform} isShorts={isYoutubeShortsChannel(youtubeShortsChannels, ch)} size={12} />
                           <span style={{ fontWeight: 600 }}>{getChannelDisplayName(ch)}:</span>
                           <span>
                             {v} viewers
@@ -4425,6 +4516,13 @@ export default function ChatDashboard({
                         <span style={{ fontWeight: 600 }}>Memberships:</span>
                         <span>{liveMembershipCount} {liveMembershipCount === 1 ? 'member' : 'members'}</span>
                       </div>
+                      {hasAnyLive && liveJewelsTotal > 0 && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
+                          <YoutubeJewelIcon size={12} />
+                          <span style={{ fontWeight: 600 }}>Jewels:</span>
+                          <span>{liveJewelsTotal.toLocaleString('en-US')} ({liveJewelsCount} {liveJewelsCount === 1 ? 'gift' : 'gifts'})</span>
+                        </div>
+                      )}
                     </>
                   )}
                 </div>
@@ -4603,7 +4701,7 @@ export default function ChatDashboard({
                           )}
                           <PlatformLogo 
                             platform={ch.platform} 
-                            isShorts={ch.platform === 'youtube' && (youtubeShortsChannels.has(cleanName) || youtubeShortsChannels.has(rawClean) || youtubeShortsChannels.has(ch.name))} 
+                            isShorts={isYoutubeShortsChannel(youtubeShortsChannels, ch)} 
                             size={20} 
                           />
                           <span className="sidebar-nav-label" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', minWidth: 0, color: isActive ? '#000000' : undefined }}>

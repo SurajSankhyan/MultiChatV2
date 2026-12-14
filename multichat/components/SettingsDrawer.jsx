@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Sliders, X, Copy, Check, Plus, Trash2, Tv, Loader2, Info, ExternalLink, ShieldAlert, Key, Gem, User, Search } from 'lucide-react';
+import { Sliders, X, Copy, Check, Plus, Tv, Loader2, Info, ExternalLink, ShieldAlert, Key, Gem, User, Search } from 'lucide-react';
 import {
   TIP_MAP_UPDATED_EVENT,
   getTipUserMappings,
@@ -14,6 +14,7 @@ import {
 } from '../utils/tipUserMap';
 import { AnimatePresence, motion } from 'framer-motion';
 import PlatformLogo from './PlatformLogo';
+import ColorWheelPopover from './ColorWheelPopover';
 import AnimatedDropdown from './ui/animated-dropdown';
 import PairingCodeModal from './PairingCodeModal';
 import { PortalModal } from '@/components/ui/PortalModal';
@@ -27,7 +28,8 @@ import {
   CrownIcon,
   UserIcon,
   WritingIcon,
-  TrashCustomIcon
+  TrashCustomIcon,
+  TrashV1Icon
 } from './CustomIcons';
 
 const getFilledRangeStyle = (value, min, max, extra = {}) => {
@@ -900,9 +902,7 @@ export default function SettingsDrawer({
         text: 'Stacked highlight test — queuing & shrinking smoothly!',
       },
     ];
-    const picked = settings.highlightOverlayType === 'youtube-superchat'
-      ? sampleVariants[testSampleIdxRef.current % sampleVariants.length]
-      : sampleVariants[0];
+    const picked = sampleVariants[testSampleIdxRef.current % sampleVariants.length];
     testSampleIdxRef.current += 1;
 
     const eventId = `hl_test_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -1128,7 +1128,9 @@ export default function SettingsDrawer({
         </div>
 
         {/* Desktop Close Button: Only visible on desktop (> 768px) */}
-        <span id="settings-modal-close-button" onClick={handleClose} role="button" tabIndex={0} aria-label="Close Settings">&times;</span>
+        <span id="settings-modal-close-button" onClick={handleClose} role="button" tabIndex={0} aria-label="Close Settings">
+          <X size={18} strokeWidth={2.2} />
+        </span>
         
         {/* Left Side: Tabs */}
         <div id="settings-tabs-container" ref={tabsContainerRef} onWheel={handleTabsWheel}>
@@ -1420,44 +1422,73 @@ export default function SettingsDrawer({
                       <label style={{ fontSize: 13, fontWeight: 600, color: '#d4d4d4', display: 'flex', alignItems: 'center', gap: '6px' }}>
                         Custom Accent Color
                       </label>
-                      <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginTop: '4px' }}>
-                        {[
+                      {(() => {
+                        const presetColors = [
                           { hex: '', name: 'Obsidian White' },
                           { hex: '#a855f7', name: 'Purple' },
                           { hex: '#22c55e', name: 'Kick Green' },
                           { hex: '#ef4444', name: 'YouTube Red' },
                           { hex: '#f59e0b', name: 'Amber' },
                           { hex: '#ff007f', name: 'Pink' }
-                        ].map(color => {
-                          const isSelected = (!settings.accentColor && color.hex === '') || settings.accentColor === color.hex;
-                          return (
-                            <button
-                              key={color.name}
-                              type="button"
-                              onClick={() => updateSettings({ accentColor: color.hex })}
-                              title={color.name}
-                              style={{
-                                width: '28px',
-                                height: '28px',
-                                borderRadius: '50%',
-                                border: isSelected ? '2px solid #ffffff' : '2px solid transparent',
-                                backgroundColor: color.hex || 'rgba(255,255,255,0.15)',
-                                cursor: 'pointer',
-                                padding: 0,
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                boxShadow: isSelected ? '0 0 10px rgba(255,255,255,0.3)' : 'none',
-                                transition: 'all 0.2s ease'
-                              }}
-                            >
-                              {color.hex === '' && (
-                                <span style={{ fontSize: '10px', color: '#fff', fontWeight: 700 }}>✕</span>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
+                        ];
+                        const currentHex = (settings.accentColor || '').toLowerCase();
+                        const isPresetSelected = !currentHex || presetColors.some(c => c.hex.toLowerCase() === currentHex);
+                        const isCustomSelected = Boolean(currentHex) && !isPresetSelected;
+
+                        return (
+                          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', marginTop: '4px' }}>
+                            {presetColors.map(color => {
+                              const isSelected = (!settings.accentColor && color.hex === '') || currentHex === color.hex.toLowerCase();
+                              return (
+                                <button
+                                  key={color.name}
+                                  type="button"
+                                  onClick={() => updateSettings({ accentColor: color.hex })}
+                                  title={color.name}
+                                  aria-label={color.name}
+                                  style={{
+                                    width: '28px',
+                                    height: '28px',
+                                    borderRadius: '50%',
+                                    border: 'none',
+                                    backgroundColor: color.hex || '#ffffff',
+                                    cursor: 'pointer',
+                                    padding: 0,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    boxShadow: isSelected
+                                      ? '0 0 0 2px #0d0d0d, 0 0 0 4px #ffffff'
+                                      : (color.hex === '' ? '0 0 0 1px rgba(255,255,255,0.28)' : 'none'),
+                                    transition: 'box-shadow 0.2s ease, transform 0.15s ease'
+                                  }}
+                                />
+                              );
+                            })}
+                            <ColorWheelPopover
+                              value={settings.accentColor}
+                              isCustomSelected={isCustomSelected}
+                              onCommitColor={(hex) => updateSettings({ accentColor: hex })}
+                            />
+                            {isCustomSelected && (
+                              <span
+                                style={{
+                                  fontSize: '11px',
+                                  fontFamily: 'monospace',
+                                  color: '#d4d4d4',
+                                  background: 'rgba(255,255,255,0.06)',
+                                  border: '1px solid rgba(255,255,255,0.12)',
+                                  borderRadius: '6px',
+                                  padding: '2px 6px',
+                                  userSelect: 'all'
+                                }}
+                              >
+                                {settings.accentColor.toUpperCase()}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
 
                   </div>
@@ -2173,11 +2204,11 @@ export default function SettingsDrawer({
                           outline: 'none',
                         }}
                       />
-                      <button type="submit" className="add-channel-btn" disabled={isValidating} style={{ width: '136px', height: '42px', flexShrink: 0, borderRadius: '10px', background: '#ffffff', color: '#000000', fontWeight: 700 }}>
+                      <button type="submit" className="add-channel-btn" disabled={isValidating} style={{ minWidth: '136px', width: 'auto', height: '42px', padding: '0 16px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', whiteSpace: 'nowrap', flexShrink: 0, borderRadius: '10px', background: '#ffffff', color: '#000000', fontWeight: 700 }}>
                         {isValidating ? (
-                          <><Loader2 size={15} className="spin-icon" style={{ marginRight: 4, verticalAlign: 'middle', display: 'inline-block' }} /> Validating...</>
+                          <><Loader2 size={15} className="spin-icon" style={{ flexShrink: 0 }} /><span>Validating...</span></>
                         ) : (
-                          <><Plus size={15} style={{ marginRight: 4, verticalAlign: 'middle', display: 'inline-block' }} /> Connect</>
+                          <><Plus size={15} style={{ flexShrink: 0 }} /><span>Connect</span></>
                         )}
                       </button>
                     </div>
@@ -2215,7 +2246,17 @@ export default function SettingsDrawer({
                     return (
                       <div key={ch.id} className="channel-item" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.04)', borderRadius: '10px', marginBottom: 8 }}>
                         <div className="channel-info" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <PlatformLogo platform={ch.platform} isShorts={ch.platform === 'youtube' && (ch.isShorts || youtubeShortsChannels.has(cleanName) || youtubeShortsChannels.has(rawClean) || youtubeShortsChannels.has(ch.name))} size={18} />
+                          <PlatformLogo
+                            platform={ch.platform}
+                            isShorts={ch.platform === 'youtube' && (
+                              youtubeShortsChannels.has(cleanName) ||
+                              youtubeShortsChannels.has(rawClean) ||
+                              youtubeShortsChannels.has(ch.name?.toLowerCase()) ||
+                              youtubeShortsChannels.has(ch.name) ||
+                              (status !== 'connected' && !!ch.isShorts)
+                            )}
+                            size={18}
+                          />
                           <div>
                             <div className="channel-name" style={{ fontWeight: 600, fontSize: 14, color: '#ffffff' }}>
                               {ch.displayName || ch.name}
@@ -2255,8 +2296,8 @@ export default function SettingsDrawer({
                             <span className="slider"></span>
                           </label>
                           
-                          <button className="delete-btn" onClick={() => removeChannel(ch.id)} style={{ padding: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(239, 68, 68, 0.08)', color: '#ef4444', border: '1px solid rgba(239, 68, 68, 0.15)', borderRadius: '6px', cursor: 'pointer', transition: 'all 0.2s' }}>
-                            <Trash2 size={14} />
+                          <button className="delete-btn" onClick={() => removeChannel(ch.id)} style={{ padding: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'transparent', border: 'none', borderRadius: 0, cursor: 'pointer', transition: 'transform 0.16s ease, opacity 0.16s ease' }}>
+                            <TrashV1Icon size={16} />
                           </button>
                         </div>
                       </div>
@@ -2878,351 +2919,229 @@ export default function SettingsDrawer({
                     </button>
                   </div>
 
-                  {/* Highlight Overlay Customization Settings (smoothly switches per selected Overlay Type) */}
-                  <AnimatePresence mode="wait">
-                    {settings.highlightOverlayType === 'youtube-superchat' ? (
-                      <motion.div
-                        key="yt-superchat-customizer"
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -8 }}
-                        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                        style={{ marginTop: '8px', borderTop: '1px solid rgba(255, 255, 255, 0.1)', paddingTop: '12px', display: 'flex', flexDirection: 'column', gap: '14px' }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                          <div style={{ fontSize: 12, fontWeight: 700, color: '#ffffff', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                            YouTube Superchat Type Customization
-                          </div>
-                          <span style={{ fontSize: 11, color: '#a1a1aa' }}>YouTube Card Mode</span>
-                        </div>
+                  {/* Highlight Overlay Display, Tiering, Auto-Trigger, Stacking & Styling */}
+                  <div style={{ marginTop: '8px', borderTop: '1px solid rgba(255, 255, 255, 0.1)', paddingTop: '12px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <div style={{ fontSize: 12, fontWeight: 700, color: '#ffffff', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                        {settings.highlightOverlayType === 'youtube-superchat'
+                          ? 'YouTube Superchat Type Customization'
+                          : 'Highlight Overlay Display & Styling'}
+                      </div>
+                      <span style={{ fontSize: 11, color: '#a1a1aa' }}>
+                        {settings.highlightOverlayType === 'youtube-superchat' ? 'YouTube Card Mode' : 'Floating Highlight Mode'}
+                      </span>
+                    </div>
 
-                        {/* Authentic Tier Colors Toggle */}
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <div>
-                            <div style={{ fontSize: 13, fontWeight: 600, color: '#d4d4d4' }}>Use Authentic YouTube Tier Colors</div>
-                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Automatically color Super Chats by amount tier (Blue, Cyan, Yellow, Orange, Red)</div>
-                          </div>
-                          <label className="switch">
-                            <input
-                              type="checkbox"
-                              checked={settings.ytSuperchatUseTierColors !== false}
-                              onChange={(e) => updateSettings({ ytSuperchatUseTierColors: e.target.checked })}
-                            />
-                            <span className="slider"></span>
-                          </label>
-                        </div>
+                    {/* Authentic Tier Colors Toggle */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: '#d4d4d4' }}>Use Authentic YouTube Tier Colors</div>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Automatically color Super Chats by amount tier (Blue, Cyan, Yellow, Orange, Red)</div>
+                      </div>
+                      <label className="switch">
+                        <input
+                          type="checkbox"
+                          checked={settings.ytSuperchatUseTierColors !== false}
+                          onChange={(e) => updateSettings({ ytSuperchatUseTierColors: e.target.checked })}
+                        />
+                        <span className="slider"></span>
+                      </label>
+                    </div>
 
-                        {/* Auto-Trigger Incoming Paid Events Toggle */}
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <div>
-                            <div style={{ fontSize: 13, fontWeight: 600, color: '#d4d4d4' }}>Auto-Trigger Super Chats, Gifts &amp; Memberships</div>
-                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Automatically stack live native Super Chats, Jewels/gifts &amp; memberships</div>
-                          </div>
-                          <label className="switch">
-                            <input
-                              type="checkbox"
-                              checked={settings.ytSuperchatAutoTrigger !== false}
-                              onChange={(e) => updateSettings({ ytSuperchatAutoTrigger: e.target.checked })}
-                            />
-                            <span className="slider"></span>
-                          </label>
-                        </div>
+                    {/* Auto-Trigger Incoming Paid Events Toggle */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: '#d4d4d4' }}>Auto-Trigger Super Chats, Gifts &amp; Memberships</div>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Automatically stack live native Super Chats, Jewels/gifts &amp; memberships</div>
+                      </div>
+                      <label className="switch">
+                        <input
+                          type="checkbox"
+                          checked={settings.ytSuperchatAutoTrigger !== false}
+                          onChange={(e) => updateSettings({ ytSuperchatAutoTrigger: e.target.checked })}
+                        />
+                        <span className="slider"></span>
+                      </label>
+                    </div>
 
-                        {/* Max Concurrent Stacked Items Slider */}
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>
-                            <span>Max Simultaneous Overlays (Stack Limit)</span>
-                            <span style={{ color: '#a1a1aa', fontFamily: 'monospace' }}>
-                              {settings.ytSuperchatMaxVisible || 3} shown at once · rest queued
-                            </span>
+                    {/* Max Concurrent Stacked Items Slider */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>
+                        <span>Max Simultaneous Overlays (Stack Limit)</span>
+                        <span style={{ color: '#a1a1aa', fontFamily: 'monospace' }}>
+                          {settings.ytSuperchatMaxVisible || 3} shown at once · rest queued
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={1}
+                        max={6}
+                        step={1}
+                        value={settings.ytSuperchatMaxVisible || 3}
+                        onChange={(e) => updateSettings({ ytSuperchatMaxVisible: parseInt(e.target.value, 10) })}
+                        style={getFilledRangeStyle(settings.ytSuperchatMaxVisible || 3, 1, 6, { width: '100%' })}
+                      />
+                    </div>
+
+                    {/* Social Media / Platform Logo Toggle */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: '#d4d4d4' }}>Show Social Media / Platform Logo</div>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Display platform logo (YouTube, Kick, Twitch) next to the chatter name</div>
+                      </div>
+                      <label className="switch">
+                        <input
+                          type="checkbox"
+                          checked={!!settings.highlightShowPlatformLogo}
+                          onChange={(e) => updateSettings({ highlightShowPlatformLogo: e.target.checked })}
+                        />
+                        <span className="slider"></span>
+                      </label>
+                    </div>
+
+                    {/* Show Only First Name Toggle */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: '#d4d4d4' }}>Show Only First Name</div>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Trim chatter usernames with multiple words to only their first name</div>
+                      </div>
+                      <label className="switch">
+                        <input
+                          type="checkbox"
+                          checked={!!settings.highlightFirstNameOnly}
+                          onChange={(e) => updateSettings({ highlightFirstNameOnly: e.target.checked })}
+                        />
+                        <span className="slider"></span>
+                      </label>
+                    </div>
+
+                    {/* YouTube Superchat Card Dimensions (Card Width & Corner Radius) */}
+                    <AnimatePresence initial={false}>
+                      {settings.highlightOverlayType === 'youtube-superchat' && (
+                        <motion.div
+                          key="yt-superchat-dimensions"
+                          initial={{ opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: 'auto' }}
+                          exit={{ opacity: 0, height: 0 }}
+                          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                          style={{ overflow: 'hidden' }}
+                        >
+                          <div className="overlay-color-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', paddingTop: '2px' }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>
+                                <span>Card Width</span>
+                                <span style={{ color: '#a1a1aa', fontFamily: 'monospace' }}>{settings.ytSuperchatWidth || 440}px</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={320}
+                                max={560}
+                                step={10}
+                                value={settings.ytSuperchatWidth || 440}
+                                onChange={(e) => updateSettings({ ytSuperchatWidth: parseInt(e.target.value, 10) })}
+                                style={getFilledRangeStyle(settings.ytSuperchatWidth || 440, 320, 560, { width: '100%' })}
+                              />
+                            </div>
+
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>
+                                <span>Corner Radius</span>
+                                <span style={{ color: '#a1a1aa', fontFamily: 'monospace' }}>{settings.ytSuperchatRadius !== undefined ? settings.ytSuperchatRadius : 12}px</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={4}
+                                max={24}
+                                step={1}
+                                value={settings.ytSuperchatRadius !== undefined ? settings.ytSuperchatRadius : 12}
+                                onChange={(e) => updateSettings({ ytSuperchatRadius: parseInt(e.target.value, 10) })}
+                                style={getFilledRangeStyle(settings.ytSuperchatRadius !== undefined ? settings.ytSuperchatRadius : 12, 4, 24, { width: '100%' })}
+                              />
+                            </div>
                           </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+
+                    {/* Shared Color Controls Grid */}
+                    <div className="overlay-color-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Author Tag Background</label>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                           <input
-                            type="range"
-                            min={1}
-                            max={6}
-                            step={1}
-                            value={settings.ytSuperchatMaxVisible || 3}
-                            onChange={(e) => updateSettings({ ytSuperchatMaxVisible: parseInt(e.target.value, 10) })}
-                            style={getFilledRangeStyle(settings.ytSuperchatMaxVisible || 3, 1, 6, { width: '100%' })}
+                            type="color"
+                            value={settings.highlightAuthorBgColor || '#ffa500'}
+                            onChange={(e) => updateSettings({ highlightAuthorBgColor: e.target.value })}
+                            style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
+                          />
+                          <input
+                            type="text"
+                            value={settings.highlightAuthorBgColor || '#ffa500'}
+                            onChange={(e) => updateSettings({ highlightAuthorBgColor: e.target.value })}
+                            placeholder="#ffa500"
+                            style={{ flex: 1, padding: '6px 8px', background: '#000000', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
                           />
                         </div>
+                      </div>
 
-                        {/* Social Media / Platform Logo Toggle */}
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <div>
-                            <div style={{ fontSize: 13, fontWeight: 600, color: '#d4d4d4' }}>Show Social Media / Platform Logo</div>
-                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Display platform logo (YouTube, Kick, Twitch) next to the chatter name</div>
-                          </div>
-                          <label className="switch">
-                            <input
-                              type="checkbox"
-                              checked={!!settings.highlightShowPlatformLogo}
-                              onChange={(e) => updateSettings({ highlightShowPlatformLogo: e.target.checked })}
-                            />
-                            <span className="slider"></span>
-                          </label>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Author Tag Text Color</label>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <input
+                            type="color"
+                            value={settings.highlightAuthorTextColor || '#222222'}
+                            onChange={(e) => updateSettings({ highlightAuthorTextColor: e.target.value })}
+                            style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
+                          />
+                          <input
+                            type="text"
+                            value={settings.highlightAuthorTextColor || '#222222'}
+                            onChange={(e) => updateSettings({ highlightAuthorTextColor: e.target.value })}
+                            placeholder="#222222"
+                            style={{ flex: 1, padding: '6px 8px', background: '#000000', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
+                          />
                         </div>
+                      </div>
 
-                        {/* Show Only First Name Toggle */}
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <div>
-                            <div style={{ fontSize: 13, fontWeight: 600, color: '#d4d4d4' }}>Show Only First Name</div>
-                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Trim chatter usernames with multiple words to only their first name</div>
-                          </div>
-                          <label className="switch">
-                            <input
-                              type="checkbox"
-                              checked={!!settings.highlightFirstNameOnly}
-                              onChange={(e) => updateSettings({ highlightFirstNameOnly: e.target.checked })}
-                            />
-                            <span className="slider"></span>
-                          </label>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Message Box Background</label>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <input
+                            type="color"
+                            value={settings.highlightCommentBgColor || '#222222'}
+                            onChange={(e) => updateSettings({ highlightCommentBgColor: e.target.value })}
+                            style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
+                          />
+                          <input
+                            type="text"
+                            value={settings.highlightCommentBgColor || '#222222'}
+                            onChange={(e) => updateSettings({ highlightCommentBgColor: e.target.value })}
+                            placeholder="#222222"
+                            style={{ flex: 1, padding: '6px 8px', background: '#000000', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
+                          />
                         </div>
+                      </div>
 
-                        {/* Card Width & Corner Radius Sliders */}
-                        <div className="overlay-color-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>
-                              <span>Card Width</span>
-                              <span style={{ color: '#a1a1aa', fontFamily: 'monospace' }}>{settings.ytSuperchatWidth || 440}px</span>
-                            </div>
-                            <input
-                              type="range"
-                              min={320}
-                              max={560}
-                              step={10}
-                              value={settings.ytSuperchatWidth || 440}
-                              onChange={(e) => updateSettings({ ytSuperchatWidth: parseInt(e.target.value, 10) })}
-                              style={getFilledRangeStyle(settings.ytSuperchatWidth || 440, 320, 560, { width: '100%' })}
-                            />
-                          </div>
-
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>
-                              <span>Corner Radius</span>
-                              <span style={{ color: '#a1a1aa', fontFamily: 'monospace' }}>{settings.ytSuperchatRadius !== undefined ? settings.ytSuperchatRadius : 12}px</span>
-                            </div>
-                            <input
-                              type="range"
-                              min={4}
-                              max={24}
-                              step={1}
-                              value={settings.ytSuperchatRadius !== undefined ? settings.ytSuperchatRadius : 12}
-                              onChange={(e) => updateSettings({ ytSuperchatRadius: parseInt(e.target.value, 10) })}
-                              style={getFilledRangeStyle(settings.ytSuperchatRadius !== undefined ? settings.ytSuperchatRadius : 12, 4, 24, { width: '100%' })}
-                            />
-                          </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Message Box Text Color</label>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <input
+                            type="color"
+                            value={settings.highlightCommentTextColor || '#ffffff'}
+                            onChange={(e) => updateSettings({ highlightCommentTextColor: e.target.value })}
+                            style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
+                          />
+                          <input
+                            type="text"
+                            value={settings.highlightCommentTextColor || '#ffffff'}
+                            onChange={(e) => updateSettings({ highlightCommentTextColor: e.target.value })}
+                            placeholder="#ffffff"
+                            style={{ flex: 1, padding: '6px 8px', background: '#000000', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
+                          />
                         </div>
-
-                        {/* Shared Highlight Overlay Context Theme Color Controls Grid (Memberships, Gifts & Regular Highlights) */}
-                        <div className="overlay-color-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                            <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Header / Author Background</label>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <input
-                                type="color"
-                                value={settings.highlightAuthorBgColor || '#ffa500'}
-                                onChange={(e) => updateSettings({ highlightAuthorBgColor: e.target.value })}
-                                style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
-                              />
-                              <input
-                                type="text"
-                                value={settings.highlightAuthorBgColor || '#ffa500'}
-                                onChange={(e) => updateSettings({ highlightAuthorBgColor: e.target.value })}
-                                placeholder="#ffa500"
-                                style={{ flex: 1, padding: '6px 8px', background: '#000000', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
-                              />
-                            </div>
-                          </div>
-
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                            <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Header / Author Text</label>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <input
-                                type="color"
-                                value={settings.highlightAuthorTextColor || '#222222'}
-                                onChange={(e) => updateSettings({ highlightAuthorTextColor: e.target.value })}
-                                style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
-                              />
-                              <input
-                                type="text"
-                                value={settings.highlightAuthorTextColor || '#222222'}
-                                onChange={(e) => updateSettings({ highlightAuthorTextColor: e.target.value })}
-                                placeholder="#222222"
-                                style={{ flex: 1, padding: '6px 8px', background: '#000000', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
-                              />
-                            </div>
-                          </div>
-
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                            <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Body / Message Background</label>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <input
-                                type="color"
-                                value={settings.highlightCommentBgColor || '#222222'}
-                                onChange={(e) => updateSettings({ highlightCommentBgColor: e.target.value })}
-                                style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
-                              />
-                              <input
-                                type="text"
-                                value={settings.highlightCommentBgColor || '#222222'}
-                                onChange={(e) => updateSettings({ highlightCommentBgColor: e.target.value })}
-                                placeholder="#222222"
-                                style={{ flex: 1, padding: '6px 8px', background: '#000000', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
-                              />
-                            </div>
-                          </div>
-
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                            <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Body / Message Text</label>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <input
-                                type="color"
-                                value={settings.highlightCommentTextColor || '#ffffff'}
-                                onChange={(e) => updateSettings({ highlightCommentTextColor: e.target.value })}
-                                style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
-                              />
-                              <input
-                                type="text"
-                                value={settings.highlightCommentTextColor || '#ffffff'}
-                                onChange={(e) => updateSettings({ highlightCommentTextColor: e.target.value })}
-                                placeholder="#ffffff"
-                                style={{ flex: 1, padding: '6px 8px', background: '#000000', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      </motion.div>
-                    ) : (
-                      <motion.div
-                        key="classic-customizer"
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -8 }}
-                        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                        style={{ marginTop: '8px', borderTop: '1px solid rgba(255, 255, 255, 0.1)', paddingTop: '12px', display: 'flex', flexDirection: 'column', gap: '14px' }}
-                      >
-                        <div style={{ fontSize: 12, fontWeight: 700, color: '#ffffff', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                          Highlight Overlay Display &amp; Styling
-                        </div>
-
-                        {/* Social Media / Platform Logo Toggle */}
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <div>
-                            <div style={{ fontSize: 13, fontWeight: 600, color: '#d4d4d4' }}>Show Social Media / Platform Logo</div>
-                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Display platform logo (YouTube, Kick, Twitch) next to the chatter name</div>
-                          </div>
-                          <label className="switch">
-                            <input 
-                              type="checkbox" 
-                              checked={!!settings.highlightShowPlatformLogo}
-                              onChange={(e) => updateSettings({ highlightShowPlatformLogo: e.target.checked })}
-                            />
-                            <span className="slider"></span>
-                          </label>
-                        </div>
-
-                        {/* Show Only First Name Toggle */}
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <div>
-                            <div style={{ fontSize: 13, fontWeight: 600, color: '#d4d4d4' }}>Show Only First Name</div>
-                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Trim chatter usernames with multiple words to only their first name</div>
-                          </div>
-                          <label className="switch">
-                            <input 
-                              type="checkbox" 
-                              checked={!!settings.highlightFirstNameOnly}
-                              onChange={(e) => updateSettings({ highlightFirstNameOnly: e.target.checked })}
-                            />
-                            <span className="slider"></span>
-                          </label>
-                        </div>
-
-                        {/* Color Controls Grid */}
-                        <div className="overlay-color-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                          {/* Author Tag Background */}
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                            <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Author Tag Background</label>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <input 
-                                type="color" 
-                                value={settings.highlightAuthorBgColor || '#ffa500'}
-                                onChange={(e) => updateSettings({ highlightAuthorBgColor: e.target.value })}
-                                style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
-                              />
-                              <input 
-                                type="text" 
-                                value={settings.highlightAuthorBgColor || '#ffa500'}
-                                onChange={(e) => updateSettings({ highlightAuthorBgColor: e.target.value })}
-                                placeholder="#ffa500"
-                                style={{ flex: 1, padding: '6px 8px', background: '#000000', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
-                              />
-                            </div>
-                          </div>
-
-                          {/* Author Tag Text Color */}
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                            <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Author Tag Text Color</label>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <input 
-                                type="color" 
-                                value={settings.highlightAuthorTextColor || '#222222'}
-                                onChange={(e) => updateSettings({ highlightAuthorTextColor: e.target.value })}
-                                style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
-                              />
-                              <input 
-                                type="text" 
-                                value={settings.highlightAuthorTextColor || '#222222'}
-                                onChange={(e) => updateSettings({ highlightAuthorTextColor: e.target.value })}
-                                placeholder="#222222"
-                                style={{ flex: 1, padding: '6px 8px', background: '#000000', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
-                              />
-                            </div>
-                          </div>
-
-                          {/* Chat Message Box Background */}
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                            <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Message Box Background</label>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <input 
-                                type="color" 
-                                value={settings.highlightCommentBgColor || '#222222'}
-                                onChange={(e) => updateSettings({ highlightCommentBgColor: e.target.value })}
-                                style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
-                              />
-                              <input 
-                                type="text" 
-                                value={settings.highlightCommentBgColor || '#222222'}
-                                onChange={(e) => updateSettings({ highlightCommentBgColor: e.target.value })}
-                                placeholder="#222222"
-                                style={{ flex: 1, padding: '6px 8px', background: '#000000', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
-                              />
-                            </div>
-                          </div>
-
-                          {/* Chat Message Box Text Color */}
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                            <label style={{ fontSize: 12, fontWeight: 600, color: '#d4d4d4' }}>Message Box Text Color</label>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <input 
-                                type="color" 
-                                value={settings.highlightCommentTextColor || '#ffffff'}
-                                onChange={(e) => updateSettings({ highlightCommentTextColor: e.target.value })}
-                                style={{ width: '32px', height: '32px', padding: 0, border: 'none', borderRadius: '4px', cursor: 'pointer', background: 'none' }}
-                              />
-                              <input 
-                                type="text" 
-                                value={settings.highlightCommentTextColor || '#ffffff'}
-                                onChange={(e) => updateSettings({ highlightCommentTextColor: e.target.value })}
-                                placeholder="#ffffff"
-                                style={{ flex: 1, padding: '6px 8px', background: '#000000', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', color: '#fff', fontSize: '12px', fontFamily: 'monospace' }}
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
 

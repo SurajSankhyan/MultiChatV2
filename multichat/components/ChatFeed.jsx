@@ -20,7 +20,8 @@ import {
   EyeIcon,
   YoutubeModeratorIcon,
   TrashIcon,
-  SpeakerIcon
+  SpeakerIcon,
+  YoutubeJewelIcon
 } from './CustomIcons';
 
 const appStartTime = Date.now();
@@ -348,10 +349,7 @@ const ChatMessageRow = React.memo(({
 
           {jewelsAmount && !/jewels?/i.test(msg.text || '') && (
             <span className="youtube-jewels-badge" title={`${jewelsAmount} Jewels`} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-              <svg className="jewel-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ width: '14px', height: '14px' }}>
-                <path d="M6 3h12l4 7-10 12L2 10l4-7z" fill="url(#jewelGradient-feed)" stroke="#ff74c8" strokeWidth="1.2" strokeLinejoin="round"/>
-                <path d="M2 10h20M12 22L7.5 10M12 22l4.5-12M6 3l1.5 7M18 3l-1.5 7M12 3v7" stroke="#ffffff" strokeOpacity="0.5" strokeWidth="0.8"/>
-              </svg>
+              <YoutubeJewelIcon className="jewel-icon-svg" size={14} />
               <span>{jewelsAmount}</span>
             </span>
           )}
@@ -1173,7 +1171,14 @@ const ChatMessageRow = React.memo(({
                     className="msg-text is-deleted-revealed" 
                     onClick={(e) => { e.stopPropagation(); toggleRevealDeleted(msg.id); }}
                     title="Click to hide and show deleted placeholder"
-                    style={{ cursor: 'pointer', opacity: 0.85, textDecoration: 'line-through', color: '#ef4444' }}
+                    style={{
+                      cursor: 'pointer',
+                      opacity: 0.9,
+                      textDecorationLine: 'line-through',
+                      textDecorationColor: 'rgba(239, 68, 68, 0.42)',
+                      textDecorationThickness: '1.5px',
+                      color: '#ef4444'
+                    }}
                   >
                     {contentParts && contentParts.length > 0 ? contentParts.map((part, index) => {
                       if (part && part.type === 'emote' && part.url) {
@@ -1191,10 +1196,7 @@ const ChatMessageRow = React.memo(({
                     }) : String(msg.text || '')}
                     {msg.giftDetails && msg.giftDetails.jewels && (
                       <span className="youtube-jewels-badge" title={`${msg.giftDetails.jewels} Jewels`}>
-                        <svg className="jewel-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                          <path d="M6 3h12l4 7-10 12L2 10l4-7z" fill="url(#jewelGradient-feed)" stroke="#ff74c8" strokeWidth="1.2" strokeLinejoin="round"/>
-                          <path d="M2 10h20M12 22L7.5 10M12 22l4.5-12M6 3l1.5 7M18 3l-1.5 7M12 3v7" stroke="#ffffff" strokeOpacity="0.5" strokeWidth="0.8"/>
-                        </svg>
+                        <YoutubeJewelIcon className="jewel-icon-svg" size={13} />
                         <span>{msg.giftDetails.jewels}</span>
                       </span>
                     )}
@@ -1295,10 +1297,7 @@ const ChatMessageRow = React.memo(({
                   )}
                   {msg.giftDetails && msg.giftDetails.jewels && (
                     <span className="youtube-jewels-badge" title={`${msg.giftDetails.jewels} Jewels`}>
-                      <svg className="jewel-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <path d="M6 3h12l4 7-10 12L2 10l4-7z" fill="url(#jewelGradient-feed)" stroke="#ff74c8" strokeWidth="1.2" strokeLinejoin="round"/>
-                        <path d="M2 10h20M12 22L7.5 10M12 22l4.5-12M6 3l1.5 7M18 3l-1.5 7M12 3v7" stroke="#ffffff" strokeOpacity="0.5" strokeWidth="0.8"/>
-                      </svg>
+                      <YoutubeJewelIcon className="jewel-icon-svg" size={13} />
                       <span>{msg.giftDetails.jewels}</span>
                     </span>
                   )}
@@ -2833,12 +2832,6 @@ export default function ChatFeed({
           <clipPath id="KickBotBadgeClipPath">
             <rect width="32" height="32" fill="white" />
           </clipPath>
-
-          {/* YouTube Jewels Badge Gradient */}
-          <linearGradient id="jewelGradient-feed" x1="2" y1="3" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#FF4BB4" />
-            <stop offset="1" stopColor="#9B00E8" />
-          </linearGradient>
         </defs>
       </svg>
 

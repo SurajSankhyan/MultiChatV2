@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useState, useRef, useCallback } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import PlatformLogo, { DefaultSubscriberBadge, KickGiftedSubsBadge, TwitchDefaultSubscriberBadge } from './PlatformLogo';
+import { YoutubeJewelIcon } from './CustomIcons';
 import { getLiveTwitchBadgeUrl } from '../utils/twitchChat';
 
 // Color mapping for Super Chat / Donation amount tiers
@@ -166,18 +167,6 @@ export const getHighResAvatarUrl = (url) => {
   return cleanUrl;
 };
 
-const JewelCrystalIcon = ({ size = 14, gradientId = 'jewelGradient-hl' }) => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    xmlns="http://www.w3.org/2000/svg"
-    style={{ width: `${size}px`, height: `${size}px`, display: 'inline-block', verticalAlign: 'middle', flexShrink: 0 }}
-  >
-    <path d="M6 3h12l4 7-10 12L2 10l4-7z" fill={`url(#${gradientId})`} stroke="#ff74c8" strokeWidth="1.2" strokeLinejoin="round" />
-    <path d="M2 10h20M12 22L7.5 10M12 22l4.5-12M6 3l1.5 7M18 3l-1.5 7M12 3v7" stroke="#ffffff" strokeOpacity="0.5" strokeWidth="0.8" />
-  </svg>
-);
-
 const resolveYtSuperchatPalette = (highlightData, config) => {
   const {
     donationAmount,
@@ -278,10 +267,19 @@ const resolveYtSuperchatPalette = (highlightData, config) => {
     if (dynamicBg) bodyBg = dynamicBg;
     if (dynamicText) bodyText = dynamicText;
   } else if (!useYtTierColors && (isSuperChat || effectiveAmount !== null)) {
-    headerBg = config.ytSuperchatHeaderBg || headerBg;
-    headerText = config.ytSuperchatHeaderColor || headerText;
-    bodyBg = config.ytSuperchatBodyBg || bodyBg;
-    bodyText = config.ytSuperchatBodyColor || bodyText;
+    const isYtCardMode = (config.overlayType || highlightData?.overlayType) === 'youtube-superchat';
+    tierName = '';
+    if (isYtCardMode) {
+      headerBg = config.authorBgColor || config.ytSuperchatHeaderBg || headerBg;
+      headerText = config.authorTextColor || config.ytSuperchatHeaderColor || headerText;
+      bodyBg = config.commentBgColor || config.ytSuperchatBodyBg || bodyBg;
+      bodyText = config.commentTextColor || config.ytSuperchatBodyColor || bodyText;
+    } else {
+      headerBg = config.authorBgColor || '#ffa500';
+      headerText = config.authorTextColor || '#222222';
+      bodyBg = config.commentBgColor || '#222222';
+      bodyText = config.commentTextColor || '#ffffff';
+    }
   }
 
   return { effectiveAmount, tierName, headerBg, headerText, bodyBg, bodyText };
@@ -666,7 +664,7 @@ function YtSuperchatStackCard({ item, config, onExpire }) {
           <span>GIFT</span>
           {giftDetails.jewels ? (
             <>
-              <JewelCrystalIcon size={iconSize} gradientId="jewelGradient-hl" />
+              <YoutubeJewelIcon size={iconSize} />
               <span>{giftDetails.jewels} Jewels</span>
             </>
           ) : null}
@@ -962,17 +960,214 @@ function YtSuperchatStackCard({ item, config, onExpire }) {
   );
 }
 
+function ClassicHighlightStackCard({ item, config, onExpire }) {
+  const { uid, data, startedAt, totalDurationMs } = item;
+  const expiredRef = useRef(false);
+  const onExpireRef = useRef(onExpire);
+  onExpireRef.current = onExpire;
+
+  useEffect(() => {
+    const triggerExpire = () => {
+      if (!expiredRef.current) {
+        expiredRef.current = true;
+        onExpireRef.current(uid);
+      }
+    };
+
+    const remainingMs = Math.max(0, startedAt + totalDurationMs - Date.now());
+    if (remainingMs <= 0) {
+      triggerExpire();
+      return undefined;
+    }
+    const timer = setTimeout(triggerExpire, remainingMs);
+
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        if (Date.now() >= startedAt + totalDurationMs) {
+          triggerExpire();
+        }
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+
+    return () => {
+      clearTimeout(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
+    };
+  }, [uid, startedAt, totalDurationMs]);
+
+  const {
+    displayName = 'Streamer',
+    avatarUrl,
+    text,
+    parts = [],
+    platform = 'youtube',
+    isShorts = false,
+    donationAmount,
+    isMembership = false,
+    membershipTier,
+    membershipDuration,
+    isGift = false,
+    giftDetails,
+    showPlatformLogo: highlightSpecificPlatformLogo
+  } = data || {};
+
+  const {
+    effectiveAmount,
+    tierName,
+    headerBg: finalAuthorBg,
+    headerText: finalAuthorText,
+    bodyBg: finalCommentBg,
+    bodyText: finalCommentText
+  } = resolveYtSuperchatPalette(data, config);
+
+  const shouldShowFirstNameOnly = config.showOnlyFirstName || data?.showOnlyFirstName;
+  const authorName = shouldShowFirstNameOnly ? displayName.split(' ')[0] : displayName;
+  const currency = detectCurrencySymbol(donationAmount);
+  const displayAmount = donationAmount || (effectiveAmount ? `${currency}${effectiveAmount}` : null);
+  const highResAvatar = getHighResAvatarUrl(avatarUrl);
+  const shouldShowPlatformLogo = highlightSpecificPlatformLogo !== undefined
+    ? highlightSpecificPlatformLogo
+    : config.showPlatformLogo;
+
+  return (
+    <motion.div
+      layout
+      initial={{ opacity: 0, x: -36, scale: 0.96 }}
+      animate={{ opacity: 1, x: 0, scale: 1 }}
+      exit={{ opacity: 0, x: -36, scale: 0.96 }}
+      transition={{
+        duration: 0.34,
+        ease: [0.16, 1, 0.3, 1],
+        layout: { duration: 0.32, ease: [0.16, 1, 0.3, 1] }
+      }}
+      style={{
+        originX: 0,
+        originY: 1,
+        marginBottom: '26px',
+        willChange: 'transform, opacity'
+      }}
+    >
+      <div className="hl-c-cont" style={{ position: 'relative' }}>
+        <div
+          className="hl-name"
+          style={{
+            backgroundColor: finalAuthorBg,
+            color: finalAuthorText
+          }}
+        >
+          {authorName}
+          <div className="hl-badges">
+            {renderChatterBadgesForItem(data, 24)}
+            {shouldShowPlatformLogo && (
+              <PlatformLogo platform={platform} isShorts={isShorts} size={22} />
+            )}
+          </div>
+        </div>
+
+        <div
+          className="hl-message"
+          style={{
+            backgroundColor: finalCommentBg,
+            color: finalCommentText
+          }}
+        >
+          {parts && parts.length > 0 ? (
+            parts.map((p, idx) => {
+              if (p.type === 'emote') {
+                return (
+                  <img
+                    key={idx}
+                    src={p.url}
+                    alt={p.name}
+                    style={{ display: 'inline-block', width: '48px', height: '48px', objectFit: 'contain', verticalAlign: 'middle', margin: '0 4px' }}
+                  />
+                );
+              }
+              return <span key={idx}>{p.content || p.text || ''}</span>;
+            })
+          ) : (
+            <span>{text}</span>
+          )}
+        </div>
+
+        <div
+          className="hl-img"
+          style={{
+            backgroundColor: finalAuthorBg
+          }}
+        >
+          {highResAvatar ? (
+            <img
+              src={highResAvatar}
+              alt={authorName}
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+                const sibling = e.currentTarget.nextElementSibling;
+                if (sibling) sibling.style.display = 'flex';
+              }}
+            />
+          ) : null}
+          <div
+            style={{
+              width: '100%',
+              height: '100%',
+              borderRadius: '50%',
+              background: '#18181b',
+              color: '#fff',
+              display: highResAvatar ? 'none' : 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontWeight: 800,
+              fontSize: '38px'
+            }}
+          >
+            {authorName[0]?.toUpperCase() || 'U'}
+          </div>
+        </div>
+
+        {displayAmount && (
+          <div className={`donation ${tierName ? `tier-${tierName}` : 'gold'}`}>
+            {displayAmount}
+          </div>
+        )}
+
+        {isMembership && !displayAmount && (
+          <div className={`donation membership ${membershipTier ? membershipTier.toLowerCase() : 'gold'}`}>
+            {membershipDuration || 'NEW MEMBER!'}
+          </div>
+        )}
+
+        {isGift && giftDetails && !displayAmount && (
+          <div
+            className={`donation ${giftDetails.jewels ? 'tier-baby-pink gift-jewels' : 'membership gold'}`}
+            style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}
+          >
+            {giftDetails.jewels ? (
+              <>
+                <YoutubeJewelIcon size={16} />
+                <span>{giftDetails.jewels} Jewels</span>
+              </>
+            ) : (
+              <span>GIFT</span>
+            )}
+          </div>
+        )}
+      </div>
+    </motion.div>
+  );
+}
+
 export default function HighlightOverlay({ previewData = null, embedded = false }) {
-  const [activeHighlight, setActiveHighlight] = useState(previewData);
-  const [animatingState, setAnimatingState] = useState('hidden'); // 'entering' | 'active' | 'exiting' | 'hidden'
   const [ytStack, setYtStack] = useState([]);
   const ytQueueRef = useRef([]);
   const ytStackRef = useRef([]);
   ytStackRef.current = ytStack;
 
-  const autoHideTimerRef = useRef(null);
-  const enterTimerRef = useRef(null);
-  const exitTimerRef = useRef(null);
   const seenEventIdsRef = useRef(new Set());
   const lastSeqRef = useRef(0);
   const lastConfigVersionRef = useRef(-1);
@@ -1174,57 +1369,25 @@ export default function HighlightOverlay({ previewData = null, embedded = false 
     const totalDurationMs = startedAtOverride
       ? computeDurationMs(data, null)
       : computeDurationMs(data, remainingSecondsOverride);
-    const remainingDurationMs = startedAtOverride
-      ? Math.max(1000, totalDurationMs - Math.max(0, Date.now() - startedAtOverride))
-      : totalDurationMs;
-    const liveOverlayType = configRef.current.overlayType || data.overlayType || 'classic';
+    const uid = resolvedEventId || `${data.chatId || 'hl'}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const maxVis = Math.max(1, Number(configRef.current.ytSuperchatMaxVisible) || 3);
+    const entry = {
+      uid,
+      data,
+      totalDurationMs,
+      startedAt: startedAtOverride || Date.now(),
+    };
 
-    if (liveOverlayType === 'youtube-superchat') {
-      const uid = resolvedEventId || `${data.chatId || 'yt'}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      const maxVis = Math.max(1, Number(configRef.current.ytSuperchatMaxVisible) || 3);
-      const entry = {
-        uid,
-        data,
-        totalDurationMs,
-        startedAt: startedAtOverride || Date.now(),
-      };
-
-      setYtStack((prev) => {
-        if (prev.some((p) => p.uid === uid) || ytQueueRef.current.some((q) => q.uid === uid)) {
-          return prev;
-        }
-        if (prev.length < maxVis) {
-          return [...prev, entry];
-        }
-        ytQueueRef.current.push(entry);
+    setYtStack((prev) => {
+      if (prev.some((p) => p.uid === uid) || ytQueueRef.current.some((q) => q.uid === uid)) {
         return prev;
-      });
-      return;
-    }
-
-    if (autoHideTimerRef.current) {
-      clearTimeout(autoHideTimerRef.current);
-      autoHideTimerRef.current = null;
-    }
-    if (enterTimerRef.current) {
-      clearTimeout(enterTimerRef.current);
-      enterTimerRef.current = null;
-    }
-    if (exitTimerRef.current) {
-      clearTimeout(exitTimerRef.current);
-      exitTimerRef.current = null;
-    }
-
-    setActiveHighlight(data);
-    setAnimatingState('entering');
-
-    enterTimerRef.current = setTimeout(() => {
-      setAnimatingState('active');
-    }, 450);
-
-    autoHideTimerRef.current = setTimeout(() => {
-      hideHighlight();
-    }, remainingDurationMs);
+      }
+      if (prev.length < maxVis) {
+        return [...prev, entry];
+      }
+      ytQueueRef.current.push(entry);
+      return prev;
+    });
   };
 
   const hideHighlight = (eventId = null) => {
@@ -1232,27 +1395,9 @@ export default function HighlightOverlay({ previewData = null, embedded = false 
       return;
     }
     markEventIdSeen(eventId);
-    // Clear both classic overlay and YouTube Superchat stack & waiting queue
+    // Clear active overlay stack & waiting queue across both overlay modes
     ytQueueRef.current = [];
     setYtStack([]);
-
-    if (autoHideTimerRef.current) {
-      clearTimeout(autoHideTimerRef.current);
-      autoHideTimerRef.current = null;
-    }
-    if (enterTimerRef.current) {
-      clearTimeout(enterTimerRef.current);
-      enterTimerRef.current = null;
-    }
-    if (exitTimerRef.current) {
-      clearTimeout(exitTimerRef.current);
-      exitTimerRef.current = null;
-    }
-    setAnimatingState('exiting');
-    exitTimerRef.current = setTimeout(() => {
-      setAnimatingState('hidden');
-      setActiveHighlight(null);
-    }, 320);
   };
 
   useEffect(() => {
@@ -1496,17 +1641,14 @@ export default function HighlightOverlay({ previewData = null, embedded = false 
       if (supabaseChannel) supabaseChannel.unsubscribe();
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener('keydown', handleKeyDown);
-      if (autoHideTimerRef.current) clearTimeout(autoHideTimerRef.current);
-      if (enterTimerRef.current) clearTimeout(enterTimerRef.current);
-      if (exitTimerRef.current) clearTimeout(exitTimerRef.current);
     };
   }, []);
 
-  const isYtMode = (config.overlayType || activeHighlight?.overlayType) === 'youtube-superchat';
+  const isYtMode = (config.overlayType || ytStack[0]?.data?.overlayType) === 'youtube-superchat';
 
-  if (!isYtMode && (animatingState === 'hidden' || !activeHighlight)) {
+  if (ytStack.length === 0) {
     return (
-      <div 
+      <div
         className="highlight-overlay-container empty"
         style={{
           position: 'fixed',
@@ -1521,461 +1663,8 @@ export default function HighlightOverlay({ previewData = null, embedded = false 
     );
   }
 
-  if (isYtMode) {
-    return (
-      <div 
-        className="highlight-overlay-container highlight-overlay-root"
-        style={{
-          position: 'fixed',
-          inset: 0,
-          width: '100vw',
-          height: '100vh',
-          backgroundColor: config.transparentBg ? 'transparent' : '#000000',
-          pointerEvents: 'none',
-          overflow: 'hidden',
-          fontFamily: config.fontFamily !== 'inherit' ? config.fontFamily : 'Avenir Next, Helvetica, Geneva, Verdana, Arial, sans-serif',
-          display: 'flex',
-          alignItems: 'flex-end',
-          justifyContent: 'flex-start',
-          padding: `0 0 ${config.bottom || '60px'} ${config.left || '80px'}`,
-          boxSizing: 'border-box'
-        }}
-      >
-        <div
-          style={{
-            transform: `scale(${config.scale || 1})`,
-            transformOrigin: 'bottom left',
-            display: 'flex',
-            flexDirection: 'column-reverse',
-            alignItems: 'flex-start',
-            gap: '0px',
-            pointerEvents: 'none'
-          }}
-        >
-          <AnimatePresence initial={false}>
-            {ytStack.map((item) => (
-              <YtSuperchatStackCard
-                key={item.uid}
-                item={item}
-                config={config}
-                onExpire={handleYtExpire}
-              />
-            ))}
-          </AnimatePresence>
-        </div>
-
-        <svg style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }} aria-hidden="true">
-          <defs>
-            <clipPath id="KickModeratorBadgeClipPath-hl">
-              <rect width="32" height="32" fill="white" />
-            </clipPath>
-            <linearGradient id="jewelGradient-hl" x1="2" y1="3" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-              <stop stopColor="#FF4BB4" />
-              <stop offset="1" stopColor="#9B00E8" />
-            </linearGradient>
-          </defs>
-        </svg>
-      </div>
-    );
-  }
-
-  const {
-    displayName = 'Streamer',
-    username = 'streamer',
-    avatarUrl,
-    text,
-    parts = [],
-    platform = 'youtube',
-    isShorts = false,
-    donationAmount,
-    amountValue,
-    isSuperChat = false,
-    isMembership = false,
-    membershipTier,
-    membershipDuration,
-    isGift = false,
-    giftDetails,
-    backgroundColor: customBg,
-    textColor: customText,
-    authorBgColor: customAuthorBg,
-    authorTextColor: customAuthorText,
-    badges = [],
-    badgeImages = {},
-    badgeVersions = {},
-    isOwner = false,
-    isBroadcaster = false,
-    isModerator = false,
-    isMember = false,
-    isVerified = false,
-    youtubeRank = null,
-    giftedSubsCount = null,
-    channel = null,
-    showPlatformLogo: highlightSpecificPlatformLogo
-  } = activeHighlight;
-
-  // 1. Resolve Effective Donation Amount & Event Type Flags
-  const effectiveAmount = (amountValue !== null && amountValue !== undefined && !isNaN(amountValue)) 
-    ? Number(amountValue) 
-    : parseAmountString(donationAmount);
-  const effectiveRupees = parseSuperchatEffectiveRupees(amountValue, donationAmount);
-  const isJewelsGiftClassic = Boolean(!isMembership && (effectiveAmount === null || effectiveAmount === undefined) && ((isGift && giftDetails) || giftDetails?.jewels));
-
-  // 2. Determine colors matching ChatFeed Super Chats, Memberships, or Pink for Jewels Gifts
-  let dynamicBg = customBg || null;
-  let dynamicText = customText || null;
-  let dynamicAuthorBg = customAuthorBg || null;
-  let dynamicAuthorText = customAuthorText || null;
-  let tierName = '';
-
-  if (isJewelsGiftClassic) {
-    dynamicAuthorBg = '#F8BBD0';
-    dynamicAuthorText = '#111111';
-    dynamicBg = '#121216';
-    dynamicText = '#ffffff';
-    tierName = 'baby-pink';
-  } else if (customBg && customAuthorBg) {
-    // Preserve exact colors sent from live/simulated ChatFeed
-    dynamicBg = customBg;
-    dynamicText = customText || (isLightHexColor(customBg) ? '#111111' : '#ffffff');
-    dynamicAuthorBg = customAuthorBg;
-    dynamicAuthorText = customAuthorText || (isLightHexColor(customAuthorBg) ? '#111111' : '#ffffff');
-  } else if (effectiveRupees !== null && effectiveRupees !== undefined && !isNaN(effectiveRupees)) {
-    const tierColor = colorForManualAmount(effectiveRupees) || (isSuperChat ? { bg: '#1E88E5', text: '#ffffff', tier: 'blue' } : null);
-    if (tierColor) {
-      dynamicBg = tierColor.bg;
-      dynamicText = tierColor.text;
-      tierName = tierColor.tier;
-    }
-  }
-
-  // Fallback to configured colors if not a colored superchat/tier/membership/gift
-  const finalCommentBg = dynamicBg || config.commentBgColor || '#222222';
-  const finalCommentText = dynamicText || config.commentTextColor || '#ffffff';
-  const finalAuthorBg = dynamicAuthorBg || config.authorBgColor || '#ffa500';
-  const finalAuthorText = dynamicAuthorText || config.authorTextColor || '#222222';
-  const finalAvatarBorder = dynamicAuthorBg || config.authorAvatarBorderColor || '#ffa500';
-
-  const shouldShowFirstNameOnly = config.showOnlyFirstName || activeHighlight.showOnlyFirstName;
-  const authorName = shouldShowFirstNameOnly ? displayName.split(' ')[0] : displayName;
-  const currency = detectCurrencySymbol(donationAmount);
-  const displayAmount = donationAmount || (effectiveAmount ? `${currency}${effectiveAmount}` : null);
-  const highResAvatar = getHighResAvatarUrl(avatarUrl);
-
-  const shouldShowPlatformLogo = highlightSpecificPlatformLogo !== undefined 
-    ? highlightSpecificPlatformLogo 
-    : config.showPlatformLogo;
-
-  const activeOverlayType = config.overlayType || activeHighlight?.overlayType || 'classic';
-  const useYtTierColors = config.ytSuperchatUseTierColors !== undefined
-    ? !!config.ytSuperchatUseTierColors
-    : (activeHighlight?.ytSuperchatUseTierColors !== undefined ? !!activeHighlight.ytSuperchatUseTierColors : true);
-  const ytWidth = config.ytSuperchatWidth || activeHighlight?.ytSuperchatWidth || 440;
-  const ytRadius = config.ytSuperchatRadius !== undefined
-    ? config.ytSuperchatRadius
-    : (activeHighlight?.ytSuperchatRadius !== undefined ? activeHighlight.ytSuperchatRadius : 12);
-
-  const getYoutubeSuperchatHeaderColor = () => {
-    if (useYtTierColors) {
-      switch (tierName) {
-        case 'blue': return '#1565C0';
-        case 'cyan': return '#00B8D4';
-        case 'teal': return '#00BFA5';
-        case 'yellow': return '#FFB300';
-        case 'orange': return '#E65100';
-        case 'pink': return '#C2185B';
-        case 'red': return '#D00000';
-        default: break;
-      }
-    }
-    return config.ytSuperchatHeaderBg || activeHighlight?.ytSuperchatHeaderBg || customAuthorBg || '#1565C0';
-  };
-
-  const ytHeaderTextColor = (useYtTierColors && tierName)
-    ? (tierName === 'cyan' || tierName === 'teal' || tierName === 'yellow' ? '#111111' : '#ffffff')
-    : (config.ytSuperchatHeaderColor || activeHighlight?.ytSuperchatHeaderColor || '#ffffff');
-
-  const ytBodyBgColor = (useYtTierColors && dynamicBg)
-    ? dynamicBg
-    : (config.ytSuperchatBodyBg || activeHighlight?.ytSuperchatBodyBg || '#1E88E5');
-
-  const ytBodyTextColor = (useYtTierColors && dynamicText)
-    ? dynamicText
-    : (config.ytSuperchatBodyColor || activeHighlight?.ytSuperchatBodyColor || '#ffffff');
-
-  const animClass = animatingState === 'exiting' ? 'animate-out' : 'animate-in';
-  const animKey = `${activeHighlight?.chatId || activeHighlight?.id || 'hl'}-${activeOverlayType}`;
-
-  // Render chatter badges (YouTube, Kick, Twitch) matching live chat feed
-  const renderChatterBadges = () => {
-    const normPlatform = (platform || 'youtube').toLowerCase();
-
-    if (normPlatform === 'youtube') {
-      const badgeElements = [];
-      const handled = new Set();
-
-      // 1. Broadcaster / Owner Crown
-      if (isOwner || isBroadcaster || badges.includes('broadcaster') || badges.includes('owner')) {
-        badgeElements.push(
-          <span key="yt-broadcaster" className="hl-badge-icon" title="Channel Owner" style={{ fontSize: '20px', lineHeight: 1 }}>
-            👑
-          </span>
-        );
-        handled.add('broadcaster');
-        handled.add('owner');
-      }
-
-      // 2. Moderator Badge (matching official YouTube chat)
-      if (isModerator || badges.includes('moderator')) {
-        badgeElements.push(
-          <span key="yt-mod-svg" className="hl-badge-icon youtube-chatter-moderator-badge" title="Moderator" style={{ display: 'inline-flex', alignItems: 'center', verticalAlign: 'middle' }}>
-            <svg viewBox="0 0 24 24" width="24" height="24" fill="#3EA6FF">
-              <path d="M12 1.5C12.4 1.5 19.3 4.3 20.1 4.8C20.5 5.05 20.7 5.5 20.7 6V15.4C20.7 18.6 16.2 21.1 12.6 22.35C12.2 22.5 11.8 22.5 11.4 22.35C7.8 21.1 3.3 18.6 3.3 15.4V6C3.3 5.5 3.5 5.05 3.9 4.8C4.7 4.3 11.6 1.5 12 1.5Z" />
-            </svg>
-          </span>
-        );
-        handled.add('moderator');
-      }
-
-      // 3. Verified Checkmark (matching official YouTube chat)
-      if (isVerified || badges.includes('verified')) {
-        badgeElements.push(
-          <span key="yt-ver-svg" className="hl-badge-icon youtube-chatter-verified-badge" title="Verified" style={{ display: 'inline-flex', alignItems: 'center', verticalAlign: 'middle' }}>
-            <svg viewBox="0 0 24 24" width="24" height="24" fill="none">
-              <circle cx="12" cy="12" r="10.5" fill="#F1F1F1" />
-              <path d="M7.3 12.6L10.3 15.6L16.8 8.9" stroke="#0F0F0F" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </span>
-        );
-        handled.add('verified');
-      }
-
-      // 4. Member / Loyalty Badges (exact custom image from live chat feed)
-      const memberImg = badgeImages?.member || badgeImages?.subscriber || (badgeImages && Object.keys(badgeImages).find(k => k.includes('member') || k.includes('sub') || k.includes('custom') || k.includes('loyalty')) ? badgeImages[Object.keys(badgeImages).find(k => k.includes('member') || k.includes('sub') || k.includes('custom') || k.includes('loyalty'))] : null);
-
-      if (isMember || badges.includes('member') || badges.includes('subscriber') || memberImg) {
-        badgeElements.push(
-          memberImg ? (
-            <img 
-              key="yt-member-img" 
-              className="hl-badge-icon yt-live-chat-author-badge-renderer" 
-              src={memberImg} 
-              alt="Member" 
-              title="Member" 
-              style={{ width: 24, height: 24, verticalAlign: 'middle', objectFit: 'contain' }}
-            />
-          ) : (
-            <span key="yt-member-def" className="hl-badge-icon" title="Member" style={{ display: 'inline-flex', alignItems: 'center', verticalAlign: 'middle' }}>
-              <DefaultSubscriberBadge size={24} />
-            </span>
-          )
-        );
-        handled.add('member');
-        handled.add('subscriber');
-      }
-
-      // 5. Any remaining custom badges from badgeImages dictionary
-      if (badgeImages && typeof badgeImages === 'object') {
-        Object.entries(badgeImages).forEach(([key, url]) => {
-          if (!handled.has(key) && url && typeof url === 'string') {
-            badgeElements.push(
-              <img 
-                key={`yt-custom-badge-${key}`} 
-                className="hl-badge-icon yt-live-chat-author-badge-renderer" 
-                src={url} 
-                alt={key} 
-                title={key} 
-                style={{ width: 24, height: 24, verticalAlign: 'middle', objectFit: 'contain' }}
-              />
-            );
-            handled.add(key);
-          }
-        });
-      }
-
-      // 6. Top Contributor Rank Pill (#1, #2, #3)
-      let rank = (typeof youtubeRank === 'number' && youtubeRank >= 1 && youtubeRank <= 3) ? youtubeRank : null;
-      if (!rank && Array.isArray(badges)) {
-        if (badges.includes('rank_1')) rank = 1;
-        else if (badges.includes('rank_2')) rank = 2;
-        else if (badges.includes('rank_3')) rank = 3;
-      }
-      if (rank && rank >= 1 && rank <= 3) {
-        badgeElements.push(
-          <span 
-            key={`yt-rank-${rank}`}
-            className={`youtube-rank-badge youtube-rank-${rank}`}
-            title={`Top Contributor #${rank}`}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '4px',
-              width: 'auto',
-              height: 'auto',
-              whiteSpace: 'nowrap',
-              flexShrink: 0,
-              backgroundColor: '#FF0033',
-              color: '#FFFFFF',
-              padding: '2.5px 8px',
-              borderRadius: '9999px',
-              border: '1px solid rgba(255, 255, 255, 0.28)',
-              boxShadow: '0 1px 3px rgba(0, 0, 0, 0.28)',
-              fontSize: '12.5px',
-              fontWeight: '700',
-              lineHeight: '1.1',
-              letterSpacing: '-0.1px',
-              verticalAlign: 'middle'
-            }}
-          >
-            <svg 
-              viewBox="0 0 24 24" 
-              fill="#FFFFFF" 
-              style={{ width: '13px', height: '13px', display: 'block', flexShrink: 0 }}
-            >
-              <path d="M5 16.5L3 7.5L8.2 11.5L12 5L15.8 11.5L21 7.5L19 16.5H5Z" />
-              <rect x="5" y="18.2" width="14" height="2.2" rx="1.1" />
-            </svg>
-            <span>#{rank}</span>
-          </span>
-        );
-      }
-
-      return badgeElements;
-    }
-
-    if (normPlatform === 'kick') {
-      const sorted = sortKickBadges(badges);
-      const iconStyle = { width: 24, height: 24, verticalAlign: 'middle', display: 'inline-block' };
-
-      return sorted.map((b) => {
-        if (typeof b === 'string' && b.startsWith('level_')) {
-          const lvl = parseInt(b.split('_')[1], 10) || 1;
-          const col = getKickLevelColor(lvl);
-          return (
-            <span key={b} className="hl-badge-icon kick-level-badge" title={`Level ${lvl}`} style={{ display: 'inline-flex', alignItems: 'center', verticalAlign: 'middle' }}>
-              <svg width="24" height="24" viewBox="0 0 18 18" xmlns="http://www.w3.org/2000/svg">
-                {lvl < 10 ? (
-                  <circle cx="9" cy="9" r="7.5" fill="#EAEAEA" stroke="#A4A4A4" strokeWidth="0.8" />
-                ) : lvl < 20 ? (
-                  <rect x="1.5" y="1.5" width="15" height="15" rx="3" fill="#FFEB3B" stroke="#C69A00" strokeWidth="0.8" />
-                ) : lvl < 30 ? (
-                  <path d="M 9 1 C 9 1, 2 6.5, 2 11.5 C 2 15.5, 5.5 17, 9 17 C 12.5 17, 16 15.5, 16 11.5 C 16 6.5, 9 1, 9 1 Z" fill={col} stroke="#D01B7C" strokeWidth="0.8" />
-                ) : lvl < 40 ? (
-                  <rect x="3.5" y="3.5" width="11" height="11" rx="2.2" transform="rotate(45 9 9)" fill="#00F1FF" stroke="#00B1BC" strokeWidth="0.8" />
-                ) : (
-                  <path d="M 1.5 9 L 5 2 L 13 2 L 16.5 9 L 13 16 L 5 16 Z" fill={col} />
-                )}
-                <text x="9" y="9.5" fontFamily="system-ui, -apple-system, sans-serif" fontSize="10" fontWeight="900" fill="#000" textAnchor="middle" dominantBaseline="central">
-                  {lvl}
-                </text>
-              </svg>
-            </span>
-          );
-        }
-
-        if (b === 'subscriber') {
-          const badgeImageUrl = badgeImages && badgeImages[b];
-          if (badgeImageUrl) {
-            return (
-              <img key={b} className="hl-badge-icon" src={badgeImageUrl} alt="Subscriber" title="Subscriber" style={iconStyle} />
-            );
-          }
-          return (
-            <span key={b} className="hl-badge-icon" title="Subscriber" style={{ display: 'inline-flex', alignItems: 'center', verticalAlign: 'middle' }}>
-              <DefaultSubscriberBadge size={24} />
-            </span>
-          );
-        }
-
-        if (b === 'sub_gifter') {
-          const gCount = giftedSubsCount || 1;
-          return (
-            <span key={b} className="hl-badge-icon" title={`Gifted ${gCount} subs`} style={{ display: 'inline-flex', alignItems: 'center', verticalAlign: 'middle' }}>
-              <KickGiftedSubsBadge giftedCount={gCount} size={24} style={iconStyle} />
-            </span>
-          );
-        }
-
-        if (b === 'moderator') {
-          return (
-            <span key={b} className="hl-badge-icon" title="Moderator" style={{ display: 'inline-flex', alignItems: 'center', verticalAlign: 'middle' }}>
-              <svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" style={iconStyle}>
-                <g clipPath="url(#KickModeratorBadgeClipPath-hl)">
-                  <path d="M30 0C31.1046 0 32 0.895431 32 2V30C32 31.1046 31.1046 32 30 32H2C0.895431 32 0 31.1046 0 30V2C0 0.895431 0.895431 0 2 0H30ZM16.2197 2.99316C15.8292 2.60266 15.1962 2.60265 14.8057 2.99316L8.36328 9.43555C7.97294 9.82608 7.97284 10.4591 8.36328 10.8496L10.0918 12.5781C10.4823 12.9686 11.1153 12.9685 11.5059 12.5781L11.585 12.499L13.9414 14.8564L3.57129 25.2275C2.70357 26.0954 2.7035 27.5023 3.57129 28.3701C4.43911 29.2376 5.84612 29.2377 6.71387 28.3701L17.084 17.999L19.4414 20.3564L19.3633 20.4346C18.9728 20.8251 18.9728 21.4581 19.3633 21.8486L21.0918 23.5771C21.4823 23.9676 22.1154 23.9676 22.5059 23.5771L28.9482 17.1348C29.3386 16.7443 29.3386 16.1112 28.9482 15.7207L27.2197 13.9922C26.8293 13.6017 26.1962 13.6018 25.8057 13.9922L25.7266 14.0703L23.3701 11.7139C24.2377 10.8461 24.2376 9.4391 23.3701 8.57129C22.5023 7.7035 21.0954 7.70357 20.2275 8.57129L17.8701 6.21387L17.9482 6.13574C18.3388 5.74522 18.3388 5.11221 17.9482 4.72168L16.2197 2.99316Z" fill="#0095FF" />
-                </g>
-              </svg>
-            </span>
-          );
-        }
-
-        if (b === 'verified') {
-          return (
-            <span key={b} className="hl-badge-icon" title="Verified" style={{ display: 'inline-flex', alignItems: 'center', verticalAlign: 'middle' }}>
-              <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" style={iconStyle}>
-                <path d="M30.8598 19.2368C30.1977 18.2069 29.5356 17.2138 28.8736 16.1839C28.7264 15.9632 28.7264 15.8161 28.8736 15.5954C29.5356 14.6023 30.1609 13.6092 30.823 12.6161C31.5954 11.4391 31.1908 10.2989 29.8667 9.82069C28.7632 9.41609 27.6598 8.97471 26.5563 8.57012C26.3356 8.49656 26.2253 8.34943 26.2253 8.09196C26.1885 6.87816 26.1149 5.66437 26.0414 4.48736C25.9678 3.2 24.9747 2.46437 23.7241 2.7954C22.5471 3.08966 21.3701 3.42069 20.2299 3.75173C19.9724 3.82529 19.8253 3.75173 19.6414 3.56782C18.9057 2.61149 18.1333 1.69195 17.3977 0.772414C16.5885 -0.257472 15.3379 -0.257472 14.492 0.772414C13.7563 1.69195 12.9839 2.61149 12.2851 3.53103C12.1012 3.7885 11.9172 3.82529 11.623 3.75173C10.4828 3.42069 9.34253 3.12644 8.53334 2.90575C6.95173 2.53793 5.99541 3.16322 5.92184 4.48736C5.84828 5.70115 5.77472 6.91495 5.73794 8.16552C5.73794 8.42299 5.62759 8.53333 5.4069 8.64368C4.26667 9.08506 3.12644 9.52644 1.98621 9.96782C0.809203 10.446 0.441387 11.5862 1.14023 12.6529C1.8023 13.6828 2.46437 14.6759 3.12644 15.7057C3.27356 15.9264 3.27356 16.0736 3.12644 16.331C2.42759 17.3609 1.76552 18.3908 1.10345 19.4575C0.478165 20.4506 0.882759 21.6276 1.98621 22.069C3.12644 22.5104 4.30345 22.9517 5.44368 23.3931C5.70115 23.4667 5.77471 23.6138 5.77471 23.8713C5.81149 25.0483 5.95862 26.1885 5.95862 27.3655C5.95862 28.5425 6.9885 29.6092 8.42298 29.1678C9.56321 28.8 10.7034 28.5425 11.8437 28.2115C12.0644 28.1379 12.2115 28.1747 12.3586 28.3954C13.131 29.3517 13.8667 30.2713 14.6391 31.2276C15.485 32.2575 16.6988 32.2575 17.508 31.2276C18.2805 30.2713 19.0161 29.3517 19.7885 28.3954C19.9356 28.2115 20.046 28.1379 20.3034 28.2115C21.4804 28.5425 22.6575 28.8368 23.8345 29.1678C25.0483 29.4988 26.0781 28.7632 26.1149 27.5126C26.1885 26.2989 26.2621 25.0851 26.2988 23.8345C26.2988 23.5402 26.446 23.4299 26.6667 23.3563C27.7701 22.9517 28.9103 22.5104 30.0138 22.069C31.1908 21.4805 31.5586 20.3034 30.8598 19.2368ZM22.069 13.2046L14.7127 20.5609C14.5287 20.7448 14.2713 20.892 14.0138 20.9287C13.9402 20.9287 13.8299 20.9655 13.7563 20.9655C13.4253 20.9655 13.0575 20.8184 12.8 20.5609L9.78392 17.5448C9.26898 17.0299 9.26898 16.1839 9.78392 15.669C10.2989 15.154 11.1448 15.154 11.6598 15.669L13.7196 17.7287L20.1196 11.3287C20.6345 10.8138 21.4805 10.8138 21.9954 11.3287C22.5839 11.8437 22.5839 12.6897 22.069 13.2046Z" fill="#1EFF00" />
-              </svg>
-            </span>
-          );
-        }
-
-        const displayChar = 
-          b === 'broadcaster' ? '👑' : 
-          b === 'vip' ? '💎' : 
-          b === 'og' ? '⚡' : 
-          b === 'bot' ? '🤖' : null;
-
-        if (displayChar) {
-          return (
-            <span key={b} className="hl-badge-icon" title={b} style={{ fontSize: '20px', lineHeight: 1 }}>
-              {displayChar}
-            </span>
-          );
-        }
-        return null;
-      });
-    }
-
-    if (normPlatform === 'twitch') {
-      const channelName =
-        typeof channel === 'string'
-          ? channel
-          : (channel?.name || channel?.username || '');
-      return (badges || []).map((b) => {
-        const badgeImageUrl = (badgeImages && badgeImages[b]) ||
-                              (badgeVersions && getLiveTwitchBadgeUrl(channelName, b, badgeVersions[b]));
-        if (badgeImageUrl) {
-          return (
-            <img key={b} className="hl-badge-icon" src={badgeImageUrl} alt={b} title={b} style={{ width: 24, height: 24, verticalAlign: 'middle', objectFit: 'contain' }} />
-          );
-        }
-        if (b === 'subscriber' || b === 'member') {
-          return (
-            <span key={b} className="hl-badge-icon" title="Subscriber" style={{ display: 'inline-flex', alignItems: 'center', verticalAlign: 'middle' }}>
-              <TwitchDefaultSubscriberBadge size={24} />
-            </span>
-          );
-        }
-        const displayChar = 
-          b === 'broadcaster' ? '👑' : 
-          b === 'moderator' ? '🔧' :
-          b === 'vip' ? '💎' : null;
-
-        if (displayChar) {
-          return (
-            <span key={b} className="hl-badge-icon" title={b} style={{ fontSize: '20px', lineHeight: 1 }}>
-              {displayChar}
-            </span>
-          );
-        }
-        return null;
-      });
-    }
-
-    return null;
-  };
-
   return (
-    <div 
+    <div
       className="highlight-overlay-container highlight-overlay-root"
       style={{
         position: 'fixed',
@@ -1993,124 +1682,36 @@ export default function HighlightOverlay({ previewData = null, embedded = false 
         boxSizing: 'border-box'
       }}
     >
-      <div style={{ transform: `scale(${config.scale || 1})`, transformOrigin: 'bottom left' }}>
-      <div 
-        key={animKey}
-        className={`hl-c-cont ${animClass}`}
+      <div
         style={{
-          position: 'relative'
+          transform: `scale(${config.scale || 1})`,
+          transformOrigin: 'bottom left',
+          display: 'flex',
+          flexDirection: 'column-reverse',
+          alignItems: 'flex-start',
+          gap: '0px',
+          pointerEvents: 'none'
         }}
       >
-        {/* Author Name Tag (matching extension .hl-name) */}
-        <div 
-          className="hl-name"
-          style={{
-            backgroundColor: finalAuthorBg,
-            color: finalAuthorText
-          }}
-        >
-          {authorName}
-          <div className="hl-badges">
-            {/* Chatter Badges (Members, Mods, Verified, etc.) */}
-            {renderChatterBadges()}
-
-            {/* Optional Social Media / Platform Logo (toggled by user setting) */}
-            {shouldShowPlatformLogo && (
-              <PlatformLogo platform={platform} isShorts={isShorts} size={22} />
-            )}
-          </div>
-        </div>
-
-        {/* Message Box (matching extension .hl-message with dynamic tier color) */}
-        <div 
-          className="hl-message"
-          style={{
-            backgroundColor: finalCommentBg,
-            color: finalCommentText
-          }}
-        >
-          {parts && parts.length > 0 ? (
-            parts.map((p, idx) => {
-              if (p.type === 'emote') {
-                return (
-                  <img 
-                    key={idx} 
-                    src={p.url} 
-                    alt={p.name} 
-                    style={{ display: 'inline-block', width: '48px', height: '48px', objectFit: 'contain', verticalAlign: 'middle', margin: '0 4px' }}
-                  />
-                );
-              }
-              return <span key={idx}>{p.content || p.text || ''}</span>;
-            })
-          ) : (
-            <span>{text}</span>
-          )}
-        </div>
-
-        {/* Avatar with High Resolution 1280px Support */}
-        <div 
-          className="hl-img"
-          style={{
-            backgroundColor: finalAvatarBorder
-          }}
-        >
-          {highResAvatar ? (
-            <img 
-              src={highResAvatar} 
-              alt={authorName}
-              onError={(e) => {
-                e.currentTarget.style.display = 'none';
-                const sibling = e.currentTarget.nextElementSibling;
-                if (sibling) sibling.style.display = 'flex';
-              }}
-            />
-          ) : null}
-          <div 
-            style={{ 
-              width: '100%', 
-              height: '100%', 
-              borderRadius: '50%', 
-              background: '#18181b', 
-              color: '#fff', 
-              display: highResAvatar ? 'none' : 'flex', 
-              alignItems: 'center', 
-              justifyContent: 'center', 
-              fontWeight: 800, 
-              fontSize: '38px' 
-            }}
-          >
-            {authorName[0]?.toUpperCase() || 'U'}
-          </div>
-        </div>
-
-        {/* Donation / Super Chat Ribbon with Dynamic Tier Class */}
-        {displayAmount && (
-          <div className={`donation ${tierName ? `tier-${tierName}` : 'gold'}`}>
-            {displayAmount}
-          </div>
-        )}
-
-        {/* Membership Ribbon */}
-        {isMembership && !displayAmount && (
-          <div className={`donation membership ${membershipTier ? membershipTier.toLowerCase() : 'gold'}`}>
-            {membershipDuration || 'NEW MEMBER!'}
-          </div>
-        )}
-
-        {/* Gift Ribbon */}
-        {isGift && giftDetails && !displayAmount && (
-          <div className={`donation ${giftDetails.jewels ? 'tier-baby-pink' : 'membership gold'}`} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}>
-            <span>GIFT</span>
-            {giftDetails.jewels ? (
-              <>
-                <JewelCrystalIcon size={16} gradientId="jewelGradient-hl" />
-                <span>{giftDetails.jewels} Jewels</span>
-              </>
-            ) : null}
-          </div>
-        )}
-      </div>
+        <AnimatePresence initial={false}>
+          {ytStack.map((item) => (
+            isYtMode ? (
+              <YtSuperchatStackCard
+                key={item.uid}
+                item={item}
+                config={config}
+                onExpire={handleYtExpire}
+              />
+            ) : (
+              <ClassicHighlightStackCard
+                key={item.uid}
+                item={item}
+                config={config}
+                onExpire={handleYtExpire}
+              />
+            )
+          ))}
+        </AnimatePresence>
       </div>
 
       {/* SVG clip-paths and definitions for badges */}
@@ -2119,10 +1720,6 @@ export default function HighlightOverlay({ previewData = null, embedded = false 
           <clipPath id="KickModeratorBadgeClipPath-hl">
             <rect width="32" height="32" fill="white" />
           </clipPath>
-          <linearGradient id="jewelGradient-hl" x1="2" y1="3" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#FF4BB4" />
-            <stop offset="1" stopColor="#9B00E8" />
-          </linearGradient>
         </defs>
       </svg>
     </div>

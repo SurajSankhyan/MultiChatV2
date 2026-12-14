@@ -4222,7 +4222,7 @@ html[data-appearance-theme="twitch"] .kick-reply-to-message {
   max-width: 95vw;
   height: min(90vh, 48em);
   max-height: 90vh;
-  padding: 1.8em;
+  padding: 1.8em 0.5em 1.8em 1.8em;
   display: grid;
   grid-template-rows: minmax(0, 1fr);
   grid-template-columns: 12.5em minmax(0, 1fr);
@@ -4258,29 +4258,27 @@ html[data-appearance-theme="twitch"] .kick-reply-to-message {
 }
 
 #settings-modal-close-button {
-  color: rgba(255, 255, 255, 0.4);
+  color: rgba(255, 255, 255, 0.55);
   cursor: pointer;
   z-index: 2001;
-  background: none;
+  background: transparent !important;
   border: none;
-  border-radius: 50%;
-  font-size: 1.8em;
-  font-weight: 700;
-  line-height: 1;
+  border-radius: 0;
+  padding: 0;
   position: absolute;
-  top: 0.5em;
-  right: 0.5em;
-  width: 1.2em;
-  height: 1.2em;
+  top: 12px;
+  right: 14px;
+  width: 24px;
+  height: 24px;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s ease;
+  transition: color 0.16s ease;
 }
 
 #settings-modal-close-button:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  background: transparent !important;
 }
 
 #settings-tabs-container {
@@ -4376,6 +4374,7 @@ html[data-appearance-theme="twitch"] .kick-reply-to-message {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
+  padding-top: 16px;
   overflow: hidden;
   height: 100%;
   width: 100%;
@@ -4388,7 +4387,7 @@ html[data-appearance-theme="twitch"] .kick-reply-to-message {
   border-radius: 0 !important;
   width: 100%;
   height: 100%;
-  padding: 0 0.8em 0 1.4em !important;
+  padding: 0 1.4em !important;
   overflow-y: auto;
   overflow-x: hidden;
   display: flex;
@@ -5868,7 +5867,14 @@ input[type="range"]::-moz-range-thumb:hover {
   color: #000000 !important;
   font-weight: 700 !important;
   border-radius: 10px !important;
-  padding: 8px 16px !important;
+  padding: 0 18px !important;
+  height: 42px !important;
+  min-width: 136px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  white-space: nowrap !important;
   transition: all 0.2s ease !important;
   border: none !important;
   cursor: pointer !important;
@@ -5878,6 +5884,11 @@ input[type="range"]::-moz-range-thumb:hover {
   opacity: 1 !important;
   background-color: #e4e4e7 !important;
   box-shadow: 0 8px 20px rgba(255, 255, 255, 0.14) !important;
+}
+
+.settings-section-card .add-channel-btn:disabled {
+  opacity: 0.78 !important;
+  cursor: wait !important;
 }
 
 .settings-section-card .test-highlight-btn:hover {
@@ -7058,6 +7069,11 @@ input[type="range"]::-moz-range-thumb:hover {
   content: '';
 }
 
+.donation.gift-jewels::before {
+  content: 'GIFT';
+  color: #fff;
+}
+
 .donation::after {
   content: '';
   position: absolute;
@@ -7659,26 +7675,27 @@ input[type="range"]::-moz-range-thumb:hover {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    width: 34px !important;
-    height: 34px !important;
-    min-width: 34px !important;
+    width: 32px !important;
+    height: 32px !important;
+    min-width: 32px !important;
     padding: 0 !important;
     margin: 0 !important;
     flex-shrink: 0 !important;
-    border-radius: 10px !important;
-    background: #0d0d0d !important;
-    border: 1px solid rgba(255, 255, 255, 0.14) !important;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
     color: #a1a1aa !important;
     line-height: 1 !important;
     cursor: pointer !important;
-    transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease !important;
+    transition: color 0.16s ease !important;
   }
 
   .settings-mobile-close-button:hover,
   .settings-mobile-close-button:active {
-    background: #18181b !important;
-    border-color: rgba(255, 255, 255, 0.28) !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
     color: #ffffff !important;
   }
 
@@ -7769,6 +7786,7 @@ input[type="range"]::-moz-range-thumb:hover {
     min-height: 0 !important;
     width: 100% !important;
     height: 100% !important;
+    padding-top: 0 !important;
     overflow: hidden !important;
     display: flex !important;
     flex-direction: column !important;

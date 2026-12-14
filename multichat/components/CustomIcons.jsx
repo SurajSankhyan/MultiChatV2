@@ -698,3 +698,79 @@ export function TrashCustomIcon({ size = 14, color = 'currentColor', style, clas
     </svg>
   );
 }
+
+/**
+ * 28. TrashV1Icon (from E:\IMP\assets\SVGS\trash v1.svg)
+ */
+export function TrashV1Icon({ size = 15, style, className, ...props }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width={size}
+      height={size}
+      viewBox="0 0 100 100"
+      style={{ display: 'inline-block', verticalAlign: 'middle', flexShrink: 0, ...style }}
+      className={className}
+      {...props}
+    >
+      <path fill="#ff3d00" d="M22.92 22.99c2.41 -0.01 4.8 0.02 7.21 -0.06c13.25 -1.33 26.49 -1.33 39.74 0c2.41 0.08 4.8 0.05 7.21 0.06c0.02 18.71 -0.02 37.43 0.02 56.13c0.16 12.48 -9 10.36 -18.05 10.48l-26.86 0.01c-6.51 -0.02 -9.69 -4.23 -9.29 -10.49c0.04 -18.71 0 -37.42 0.02 -56.13z" />
+      <path fill="#fafafa" d="M40.18 41c2.32 1.23 4.54 4.38 6.66 6.19c1.7 1.21 1.54 2.74 3.75 2.74c2.78 -3 6.09 -6.38 9.13 -9.1c1.78 1.96 3.67 3.89 5.67 5.64c-2.67 3.58 -6.66 6.4 -9.42 10c3.29 2.84 6.09 6.23 9.38 9.07c-1.5 2.36 -3.85 3.94 -5.66 6.07l-0.33 -0.05c-2.76 -3.04 -5.99 -5.74 -8.61 -8.87l-0.89 -0.29c-3.13 2.92 -6.19 6.12 -9.21 9.16l-0.33 0.04c-1.81 -2.13 -4.11 -3.73 -5.68 -6.05c3.33 -2.81 6.12 -6.23 9.42 -9.09c-2.79 -3.59 -6.7 -6.42 -9.45 -9.99c1.99 -1.66 3.78 -3.59 5.57 -5.47z" />
+      <path fill="#ff6e40" d="M18.82 17.46c1.64 -2.89 2.88 -2.88 6.07 -2.88c4.06 0.06 8.17 -0.03 12.24 0.06c8.59 -1.03 17.16 -1.03 25.75 0c4.98 -0.01 10.17 -0.17 15.13 0.06c2.1 0.78 2.46 1.15 3.14 3.28c0.19 1.62 0.1 3.15 0.13 4.79c-3.36 0.4 -7.87 0.02 -11.41 0.16l-39.74 0c-3.75 -0.09 -7.69 0.13 -11.4 -0.08c0 -1.8 0.04 -3.59 0.09 -5.39z" />
+      <path fill="#ff3d00" d="M41.57 10.46c5.57 -0.1 11.3 -0.1 16.87 0c1.46 1.51 2.71 2.96 4.44 4.18c-8.58 -0.07 -17.16 -0.07 -25.75 0c1.76 -1.21 2.99 -2.64 4.44 -4.18z" />
+    </svg>
+  );
+}
+
+/**
+ * 29. YoutubeJewelIcon (from E:\Website\.Website Assets\YouTube Jewels.svg)
+ */
+export function YoutubeJewelIcon({ size = 14, style, className, ...props }) {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const gradMain = `ytj-main-${uid}`;
+  const gradGreen = `ytj-green-${uid}`;
+  const gradShine = `ytj-shine-${uid}`;
+  const gradTri = `ytj-tri-${uid}`;
+  const clipId = `ytj-clip-${uid}`;
+
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 100 100"
+      width={size}
+      height={size}
+      style={{ display: 'inline-block', verticalAlign: 'middle', flexShrink: 0, ...style }}
+      className={className}
+      {...props}
+    >
+      <defs>
+        <linearGradient id={gradMain} x1="8%" y1="58%" x2="90%" y2="20%">
+          <stop offset="0%" stopColor="#ef47ff" />
+          <stop offset="48%" stopColor="#ff6a3d" />
+          <stop offset="100%" stopColor="#ffaa00" />
+        </linearGradient>
+        <radialGradient id={gradGreen} cx="76%" cy="84%" r="62%">
+          <stop offset="0%" stopColor="#00eb6e" stopOpacity="1" />
+          <stop offset="55%" stopColor="#00d87a" stopOpacity="0.72" />
+          <stop offset="100%" stopColor="#00d87a" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={gradShine} x1="15%" y1="5%" x2="55%" y2="45%">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.32" />
+          <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id={gradTri} x1="25%" y1="15%" x2="85%" y2="85%">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.62" />
+          <stop offset="100%" stopColor="#f3f4f6" stopOpacity="0.45" />
+        </linearGradient>
+        <clipPath id={clipId}>
+          <polygon points="6,36 25,13 61,6 94,21 76,92 6,66" />
+        </clipPath>
+      </defs>
+      <g clipPath={`url(#${clipId})`}>
+        <rect x="0" y="0" width="100" height="100" fill={`url(#${gradMain})`} />
+        <rect x="0" y="0" width="100" height="100" fill={`url(#${gradGreen})`} />
+        <polygon points="24,13 61,6 94,21 62,15 27,20" fill={`url(#${gradShine})`} />
+        <polygon points="36,21 79,43 35,69" fill={`url(#${gradTri})`} />
+      </g>
+    </svg>
+  );
+}

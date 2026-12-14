@@ -179,6 +179,8 @@ function parsePlayerJson(json: any) {
       }
     }
   }
+  const hasFormats = Boolean((json.streamingData?.adaptiveFormats?.length || json.streamingData?.formats?.length));
+  const isExactOrientation = Boolean(isShorts || hasFormats || json.microformat?.playerMicroformatRenderer?.isShortsEligible !== undefined);
 
   const uptimeSeconds = (isLive && startTime) ? Math.max(0, Math.floor((Date.now() - startTime) / 1000)) : null;
 
@@ -193,7 +195,8 @@ function parsePlayerJson(json: any) {
     likes: parseInt(json.videoDetails?.likeCount, 10) || 0,
     title,
     author,
-    isShorts
+    isShorts,
+    isExactOrientation
   };
 }
 
@@ -352,8 +355,8 @@ function parseHtmlMetadata(html: string) {
   // Detect Shorts strictly from THIS video's canonical URL or playerJson (never scan sidebar recommendations)
   const canonicalIsShorts = /<link\s+rel="canonical"\s+href="[^"]*\/shorts\//i.test(html);
   let isShorts = Boolean(canonicalIsShorts || mf?.isShortsEligible === true);
-  if (!isShorts && playerJson?.streamingData) {
-    const formats = playerJson.streamingData.adaptiveFormats || playerJson.streamingData.formats || [];
+  const formats = playerJson?.streamingData?.adaptiveFormats || playerJson?.streamingData?.formats || [];
+  if (!isShorts && formats.length > 0) {
     for (const fmt of formats) {
       if (fmt?.width && fmt?.height && fmt.height > fmt.width) {
         isShorts = true;
@@ -361,6 +364,7 @@ function parseHtmlMetadata(html: string) {
       }
     }
   }
+  const isExactOrientation = Boolean(isShorts || formats.length > 0 || mf?.isShortsEligible !== undefined);
 
   const uptimeSeconds = (isLive && startTime) ? Math.max(0, Math.floor((Date.now() - startTime) / 1000)) : null;
 
@@ -375,7 +379,8 @@ function parseHtmlMetadata(html: string) {
     likes,
     title,
     author: playerJson?.videoDetails?.author || '',
-    isShorts
+    isShorts,
+    isExactOrientation
   };
 }
 
@@ -668,7 +673,8 @@ export async function fetchLiveStreamInfo(videoId: string, cookie?: string) {
           likes: nextMeta.likes || 0,
           title: nextMeta.title || '',
           author: nextMeta.author || '',
-          isShorts: false
+          isShorts: false,
+          isExactOrientation: false
         };
       } else {
         if (!bestResult.startTime && nextMeta.startTime) {
@@ -735,7 +741,8 @@ export async function fetchLiveStreamInfo(videoId: string, cookie?: string) {
             likes: biLikes,
             title: bi.title || '',
             author: bi.author || bi.channel?.name || '',
-            isShorts: !!(bi.is_shorts || (bi.embed?.width && bi.embed?.height && bi.embed.height > bi.embed.width))
+            isShorts: !!(bi.is_shorts || (bi.embed?.width && bi.embed?.height && bi.embed.height > bi.embed.width)),
+            isExactOrientation: Boolean(bi.is_shorts !== undefined || (bi.embed?.width && bi.embed?.height))
           };
         }
       }

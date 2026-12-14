@@ -324,8 +324,8 @@ export class YoutubeChatClient {
         }
       }
       let isShorts = json.microformat?.playerMicroformatRenderer?.isShortsEligible || false;
+      const formats = json.streamingData?.adaptiveFormats || json.streamingData?.formats || [];
       if (!isShorts) {
-        const formats = json.streamingData?.adaptiveFormats || json.streamingData?.formats || [];
         for (const fmt of formats) {
           if (fmt.width && fmt.height && fmt.height > fmt.width) {
             isShorts = true;
@@ -333,6 +333,7 @@ export class YoutubeChatClient {
           }
         }
       }
+      const isExactOrientation = Boolean(isShorts || formats.length > 0 || json.microformat?.playerMicroformatRenderer?.isShortsEligible !== undefined);
       // Strictly use concurrent viewers (never cumulative videoDetails.viewCount)
       const rawViewers = liveDetails?.concurrentViewers || liveDetails?.viewerCount || null;
       const viewers = (liveDetails?.isLiveNow === true || json.videoDetails?.isLive) 
@@ -348,6 +349,7 @@ export class YoutubeChatClient {
         viewers,
         likes,
         isShorts,
+        isExactOrientation,
         title: json.videoDetails?.title
       };
     };
@@ -371,6 +373,7 @@ export class YoutubeChatClient {
             viewers: data.viewers || 0,
             likes: data.likes || 0,
             isShorts: !!data.isShorts,
+            isExactOrientation: !!data.isExactOrientation,
             title: data.title || '',
             author: data.author || ''
           };
@@ -400,6 +403,7 @@ export class YoutubeChatClient {
             viewers: data.viewers || 0,
             likes: data.likes || 0,
             isShorts: !!data.isShorts,
+            isExactOrientation: !!data.isExactOrientation,
             title: data.title || '',
             author: data.author || ''
           };
@@ -443,6 +447,7 @@ export class YoutubeChatClient {
             viewers: meta.viewers || 0,
             likes: meta.likes || 0,
             isShorts: !!meta.isShorts,
+            isExactOrientation: !!meta.isExactOrientation,
             title: ''
           };
         }
@@ -452,8 +457,8 @@ export class YoutubeChatClient {
     return null;
   }
 
-  // Resolves the exact live stream broadcast start timestamp using an off-screen YouTube player bridge
-  resolveLiveStartTimeViaIFrame(videoId) {
+  // Resolves exact live broadcast start timestamp and video orientation (Horizontal vs Shorts) via off-screen player bridge
+  resolveLiveMetaViaIFrame(videoId) {
     if (typeof window === 'undefined' || !videoId) return Promise.resolve(null);
     const mountTarget = document.body || document.documentElement;
     if (!mountTarget) return Promise.resolve(null);
@@ -461,6 +466,9 @@ export class YoutubeChatClient {
     return new Promise((resolve) => {
       let resolved = false;
       let handshakeDone = false;
+      let bestStartMs = null;
+      let bestIsShorts = null;
+      let graceTimer = null;
       const widgetId = `mc_yt_${videoId}_${Math.random().toString(36).slice(2, 8)}`;
       const iframe = document.createElement('iframe');
       iframe.style.position = 'fixed';
@@ -490,6 +498,7 @@ export class YoutubeChatClient {
         if (resolved) return;
         resolved = true;
         if (pollInterval) clearInterval(pollInterval);
+        if (graceTimer) clearTimeout(graceTimer);
         window.removeEventListener('message', messageHandler);
         clearTimeout(timeout);
         try {
@@ -497,6 +506,20 @@ export class YoutubeChatClient {
             iframe.parentNode.removeChild(iframe);
           }
         } catch (e) {}
+      };
+
+      const finish = () => {
+        if (resolved) return;
+        cleanup();
+        if (bestStartMs === null && bestIsShorts === null) {
+          resolve(null);
+          return;
+        }
+        resolve({
+          startTime: bestStartMs,
+          isShorts: bestIsShorts,
+          isExactOrientation: bestIsShorts !== null
+        });
       };
 
       const messageHandler = (e) => {
@@ -513,13 +536,17 @@ export class YoutubeChatClient {
           }
 
           if (data.event === 'onError') {
-            cleanup();
-            resolve(null);
+            finish();
             return;
           }
 
           const info = data.info;
           if (!info) return;
+
+          // Skip if an ad or non-matching/non-live video is playing
+          const vd = info.videoData;
+          if (vd?.video_id && vd.video_id !== videoId) return;
+          if (vd && vd.isLive === false) return;
 
           // 1. Check direct live broadcast details if provided
           const liveDetails = info.playerResponse?.microformat?.playerMicroformatRenderer?.liveBroadcastDetails;
@@ -527,16 +554,15 @@ export class YoutubeChatClient {
           if (candTime) {
             const parsed = Date.parse(candTime);
             if (!isNaN(parsed) && parsed > 0 && parsed <= Date.now() + 60000) {
-              cleanup();
-              resolve(parsed);
-              return;
+              bestStartMs = parsed;
             }
           }
 
-          // 2. Skip if an ad or non-matching/non-live video is playing
-          const vd = info.videoData;
-          if (vd?.video_id && vd.video_id !== videoId) return;
-          if (vd && vd.isLive === false) return;
+          // 2. Detect portrait (9:16 Shorts) vs landscape (16:9) from actual rendered video rect
+          const rect = info.videoContentRect;
+          if (rect && Number(rect.width) > 0 && Number(rect.height) > 0) {
+            bestIsShorts = Number(rect.height) > Number(rect.width);
+          }
 
           // 3. Compute exact broadcast start from YouTube ingest clock vs media offset (progressState / mediaReferenceTime)
           const ps = info.progressState;
@@ -546,10 +572,18 @@ export class YoutubeChatClient {
           if (ingestionTime > 1000000000 && current > 0 && current < 86400 * 365 * 5) {
             const startMs = Math.round((ingestionTime - current) * 1000);
             if (startMs > 1000000000000 && startMs <= Date.now() + 60000) {
-              cleanup();
-              resolve(startMs);
-              return;
+              bestStartMs = startMs;
             }
+          }
+
+          if (bestStartMs !== null && bestIsShorts !== null) {
+            finish();
+            return;
+          }
+
+          // If start time resolved first, allow a brief 600ms grace window for videoContentRect
+          if (bestStartMs !== null && !graceTimer) {
+            graceTimer = setTimeout(finish, 600);
           }
         } catch (err) {}
       };
@@ -566,14 +600,15 @@ export class YoutubeChatClient {
         }, 300);
       };
 
-      const timeout = setTimeout(() => {
-        cleanup();
-        resolve(null);
-      }, 12000);
+      const timeout = setTimeout(finish, 12000);
 
       window.addEventListener('message', messageHandler);
       mountTarget.appendChild(iframe);
     });
+  }
+
+  resolveLiveStartTimeViaIFrame(videoId) {
+    return this.resolveLiveMetaViaIFrame(videoId).then(meta => meta?.startTime ?? null);
   }
 
   // Resolves the YouTube channel display name from InnerTube browse endpoint with HTML scraper fallback
@@ -920,16 +955,23 @@ export class YoutubeChatClient {
 
     // Check aspect ratio for Shorts strictly from THIS video's canonical URL or playerJson (never scan sidebar recommendations)
     isShorts = /<link\s+rel="canonical"\s+href="[^"]*\/shorts\//i.test(html);
+    let isExactOrientation = isShorts;
     if (playerJson) {
+      if (playerJson.microformat?.playerMicroformatRenderer?.isShortsEligible !== undefined) {
+        isExactOrientation = true;
+      }
       if (playerJson.microformat?.playerMicroformatRenderer?.isShortsEligible) {
         isShorts = true;
       }
-      if (!isShorts && playerJson.streamingData) {
+      if (playerJson.streamingData) {
         const formats = playerJson.streamingData.adaptiveFormats || playerJson.streamingData.formats || [];
-        for (const format of formats) {
-          if (format && format.width && format.height && format.height > format.width) {
-            isShorts = true;
-            break;
+        if (formats.length > 0) isExactOrientation = true;
+        if (!isShorts) {
+          for (const format of formats) {
+            if (format && format.width && format.height && format.height > format.width) {
+              isShorts = true;
+              break;
+            }
           }
         }
       }
@@ -971,7 +1013,7 @@ export class YoutubeChatClient {
       }
     }
 
-    return { isLive, isShorts, viewers, likes, startTime, isExact };
+    return { isLive, isShorts, isExactOrientation, viewers, likes, startTime, isExact };
   }
 
   parseViewersFromHtml(html) {
@@ -1370,6 +1412,7 @@ export class YoutubeChatClient {
       let resolvedDisplayName = trimmedName.replace('@', '');
       let pageHtml = null;
       let isShorts = false;
+      let isExactOrientation = false;
       let localStartTime = null;
       let isExactStartTime = false;
       let localViewers = null;
@@ -1431,6 +1474,7 @@ export class YoutubeChatClient {
             localViewers = meta.viewers;
             localLikes = meta.likes;
             if (meta.isShorts) isShorts = true;
+            if (meta.isExactOrientation) isExactOrientation = true;
           }
         }
 
@@ -1461,6 +1505,7 @@ export class YoutubeChatClient {
               if (meta.viewers !== null && meta.viewers !== undefined) localViewers = meta.viewers;
               if (meta.likes !== null && meta.likes !== undefined) localLikes = meta.likes;
               if (meta.isShorts) isShorts = true;
+              if (meta.isExactOrientation) isExactOrientation = true;
             }
             const extractedChannelName = this.extractChannelNameFromHtml(pageHtml);
             if (extractedChannelName) {
@@ -1526,8 +1571,8 @@ export class YoutubeChatClient {
         apiKey = 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8';
       }
 
-      // Resolve exact live stream start time and metrics via Live-Info / InnerTube API
-      if ((!localStartTime || !isExactStartTime || !localViewers || localViewers === 0 || !localLikes || localLikes === 0) && videoId) {
+      // Resolve exact live stream start time, orientation, and metrics via Live-Info / InnerTube API
+      if ((!localStartTime || !isExactStartTime || !isExactOrientation || !localViewers || localViewers === 0 || !localLikes || localLikes === 0) && videoId) {
         try {
           const pMeta = await this.fetchPlayerMetadata(videoId, apiKey);
           if (pMeta) {
@@ -1535,7 +1580,12 @@ export class YoutubeChatClient {
               localStartTime = pMeta.startTime;
               isExactStartTime = !!pMeta.isExact;
             }
-            if (pMeta.isShorts) isShorts = true;
+            if (pMeta.isExactOrientation) {
+              isShorts = !!pMeta.isShorts;
+              isExactOrientation = true;
+            } else if (pMeta.isShorts) {
+              isShorts = true;
+            }
             if (pMeta.viewers !== null && pMeta.viewers !== undefined && (!localViewers || localViewers === 0) && pMeta.viewers > 0) localViewers = pMeta.viewers;
             if (pMeta.likes !== null && pMeta.likes !== undefined && (!localLikes || localLikes === 0) && pMeta.likes > 0) localLikes = pMeta.likes;
           }
@@ -1562,6 +1612,7 @@ export class YoutubeChatClient {
         startTimestamp: localStartTime || null,
         isExactStartTime,
         isShorts,
+        isExactOrientation,
         displayName: resolvedDisplayName,
         trimmedName: trimmedName,
         chatMode,
@@ -1624,33 +1675,50 @@ export class YoutubeChatClient {
         viewers: pollInstance.viewers,
         likes: pollInstance.likes,
         isShorts,
+        isExactShorts: !!pollInstance.isExactOrientation,
         videoId: pollInstance.videoId,
         displayName: resolvedDisplayName
       });
 
-      // If start timestamp is missing or only an approximate relative string ("4 hours ago"), resolve exact start time via off-screen player
-      if ((!pollInstance.startTimestamp || !pollInstance.isExactStartTime) && videoId) {
-        this.resolveLiveStartTimeViaIFrame(videoId).then(iStartTime => {
-          if (iStartTime && (!pollInstance.startTimestamp || !pollInstance.isExactStartTime) && this.activePolls.has(pollKey)) {
+      // If start timestamp or orientation is missing/approximate (e.g. cloud IP LOGIN_REQUIRED), resolve via off-screen player
+      if ((!pollInstance.startTimestamp || !pollInstance.isExactStartTime || !pollInstance.isExactOrientation) && videoId) {
+        this.resolveLiveMetaViaIFrame(videoId).then(iMeta => {
+          if (!iMeta || !this.activePolls.has(pollKey)) return;
+          let changed = false;
+
+          if (iMeta.startTime && (!pollInstance.startTimestamp || !pollInstance.isExactStartTime)) {
             const approxAgeMs = pollInstance.startTimestamp ? (Date.now() - pollInstance.startTimestamp) : 0;
-            const exactAgeMs = Date.now() - iStartTime;
+            const exactAgeMs = Date.now() - iMeta.startTime;
             // Guard against transient embed pre-roll ads reporting <2m elapsed on a >2h stream
-            if (approxAgeMs > 2 * 3600 * 1000 && exactAgeMs < 120000) {
-              return;
-            }
-            pollInstance.startTimestamp = iStartTime;
-            pollInstance.isExactStartTime = true;
-            try {
+            if (!(approxAgeMs > 2 * 3600 * 1000 && exactAgeMs < 120000)) {
+              pollInstance.startTimestamp = iMeta.startTime;
+              pollInstance.isExactStartTime = true;
+              changed = true;
+              try {
                 const stored = localStorage.getItem('multichat_stream_start_times_v2') || '{}';
-                const next = { ...JSON.parse(stored), [pollInstance.videoId]: iStartTime };
+                const next = { ...JSON.parse(stored), [pollInstance.videoId]: iMeta.startTime };
                 localStorage.setItem('multichat_stream_start_times_v2', JSON.stringify(next));
-            } catch (e) {}
+              } catch (e) {}
+            }
+          }
+
+          if (iMeta.isShorts !== null && iMeta.isShorts !== undefined && (!pollInstance.isExactOrientation || pollInstance.isShorts !== !!iMeta.isShorts)) {
+            pollInstance.isShorts = !!iMeta.isShorts;
+            pollInstance.isExactOrientation = true;
+            changed = true;
+          } else if (iMeta.isExactOrientation && !pollInstance.isExactOrientation) {
+            pollInstance.isExactOrientation = true;
+            changed = true;
+          }
+
+          if (changed) {
             this.onStatus(pollKey, 'connected', {
-              startTime: iStartTime,
-              isExact: true,
+              startTime: pollInstance.startTimestamp,
+              isExact: !!pollInstance.isExactStartTime,
               viewers: pollInstance.viewers,
               likes: pollInstance.likes,
               isShorts: pollInstance.isShorts,
+              isExactShorts: !!pollInstance.isExactOrientation,
               videoId: pollInstance.videoId,
               displayName: resolvedDisplayName
             });
@@ -1710,7 +1778,12 @@ export class YoutubeChatClient {
                 pollInstance.startTimestamp = pMeta.startTime;
                 pollInstance.isExactStartTime = !!pMeta.isExact;
               }
-              if (pMeta.isShorts) pollInstance.isShorts = true;
+              if (pMeta.isExactOrientation) {
+                pollInstance.isShorts = !!pMeta.isShorts;
+                pollInstance.isExactOrientation = true;
+              } else if (pMeta.isShorts) {
+                pollInstance.isShorts = true;
+              }
               if (pMeta.viewers !== null && pMeta.viewers !== undefined && (pMeta.viewers > 0 || pollInstance.viewers === null || pollInstance.viewers === undefined)) pollInstance.viewers = pMeta.viewers;
               if (pMeta.likes !== null && pMeta.likes !== undefined && (pMeta.likes > 0 || !pollInstance.likes)) pollInstance.likes = pMeta.likes;
 
@@ -1720,6 +1793,7 @@ export class YoutubeChatClient {
                 viewers: pollInstance.viewers,
                 likes: pollInstance.likes,
                 isShorts: pollInstance.isShorts,
+                isExactShorts: !!pollInstance.isExactOrientation,
                 videoId: pollInstance.videoId,
                 displayName: pollInstance.displayName || pollInstance.trimmedName.replace('@', '')
               });
@@ -1748,7 +1822,12 @@ export class YoutubeChatClient {
                 }
                 if (meta.viewers !== null && meta.viewers !== undefined && meta.viewers >= 0) pollInstance.viewers = meta.viewers;
                 if (meta.likes !== null && meta.likes !== undefined && meta.likes >= 0) pollInstance.likes = meta.likes;
-                if (meta.isShorts) pollInstance.isShorts = true;
+                if (meta.isExactOrientation) {
+                  pollInstance.isShorts = !!meta.isShorts;
+                  pollInstance.isExactOrientation = true;
+                } else if (meta.isShorts) {
+                  pollInstance.isShorts = true;
+                }
               }
 
               this.onStatus(pollKey, 'connected', { 
@@ -1757,6 +1836,7 @@ export class YoutubeChatClient {
                 viewers: pollInstance.viewers,
                 likes: pollInstance.likes,
                 isShorts: pollInstance.isShorts,
+                isExactShorts: !!pollInstance.isExactOrientation,
                 videoId: pollInstance.videoId,
                 displayName: pollInstance.displayName || pollInstance.trimmedName.replace('@', '')
               });
