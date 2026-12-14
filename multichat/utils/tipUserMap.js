@@ -196,126 +196,215 @@ const fromCloudUpiMappingRow = (row) => {
 const getAuthenticatedCloudContext = async () => {
   if (typeof window === 'undefined') return null;
   try {
-    const { createAuthClient, createClient } = await import('@/utils/supabase/client');
-    const authClient = createAuthClient();
-    const { data: { session } } = await authClient.auth.getSession();
-    if (!session?.user?.id) return null;
-    return { appClient: createClient(), userId: session.user.id };
+    const { createAuthClient, createClient, getMultiChatAccessToken } = await import('@/utils/supabase/client');
+    const { parseJwtPayload } = await import('@/utils/supabase/swapToken');
+    const token = await getMultiChatAccessToken();
+    if (!token) return null;
+
+    let userId = parseJwtPayload(token)?.sub || null;
+    if (!userId) {
+      const authClient = createAuthClient();
+      const { data: { session } } = await authClient.auth.getSession();
+      userId = session?.user?.id || null;
+    }
+    if (!userId) return null;
+    return { appClient: createClient(), userId };
   } catch {
     return null;
   }
 };
 
-const syncUpsertCloudProfile = async (profile) => {
-  if (!profile?.profileKey) return;
-  const ctx = await getAuthenticatedCloudContext();
-  if (!ctx) return;
+const apiSyncUpiMapping = async (method, body = null, query = '') => {
+  if (typeof window === 'undefined') return { ok: false, error: 'SSR unavailable' };
   try {
-    await ctx.appClient
-      .from('Upi Mapping')
-      .upsert(toCloudUpiMappingRow(profile, ctx.userId), { onConflict: 'user_id,profile_key' });
+    const res = await fetch(`/api/upi-mapping${query}`, {
+      method,
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const errMsg = json?.error || `HTTP ${res.status}`;
+      return { ok: false, status: res.status, error: errMsg, data: json };
+    }
+    return { ok: true, status: res.status, data: json };
   } catch (e) {
-    console.warn('[TipUserMap] Cloud upsert error:', e?.message || e);
+    return { ok: false, error: e?.message || 'Network error' };
   }
 };
+
+const syncUpsertCloudProfiles = async (profiles) => {
+  const safeProfiles = (Array.isArray(profiles) ? profiles : [profiles]).filter((p) => p?.profileKey);
+  if (safeProfiles.length === 0) return { ok: true, error: null };
+
+  const ctx = await getAuthenticatedCloudContext();
+  if (ctx) {
+    try {
+      const payload = safeProfiles.map((p) => toCloudUpiMappingRow(p, ctx.userId));
+      const { error } = await ctx.appClient
+        .from('Upi Mapping')
+        .upsert(payload, { onConflict: 'user_id,profile_key' });
+
+      if (!error) {
+        return { ok: true, error: null };
+      }
+      console.warn('[TipUserMap] Direct cloud upsert failed, retrying via API:', error.message);
+    } catch (e) {
+      console.warn('[TipUserMap] Direct cloud upsert threw, retrying via API:', e?.message || e);
+    }
+  }
+
+  const fallbackRes = await apiSyncUpiMapping('POST', { action: 'upsert', profiles: safeProfiles });
+  if (!fallbackRes.ok && fallbackRes.status !== 401) {
+    console.warn('[TipUserMap] Cloud upsert error:', fallbackRes.error);
+  }
+  return { ok: fallbackRes.ok, error: fallbackRes.status === 401 ? 'Not signed in' : fallbackRes.error || null };
+};
+
+const syncUpsertCloudProfile = async (profile) => syncUpsertCloudProfiles(profile ? [profile] : []);
 
 const syncDeleteCloudProfile = async (profileKey) => {
-  if (!profileKey) return;
+  if (!profileKey) return { ok: true, error: null };
   const ctx = await getAuthenticatedCloudContext();
-  if (!ctx) return;
-  try {
-    await ctx.appClient
-      .from('Upi Mapping')
-      .delete()
-      .eq('user_id', ctx.userId)
-      .eq('profile_key', profileKey);
-  } catch (e) {
-    console.warn('[TipUserMap] Cloud delete error:', e?.message || e);
-  }
-};
-
-const syncReplaceAllCloudMappings = async (list) => {
-  const ctx = await getAuthenticatedCloudContext();
-  if (!ctx) return;
-  try {
-    const safeList = Array.isArray(list) ? list : [];
-    const keepKeys = new Set(safeList.map((p) => p.profileKey).filter(Boolean));
-    const { data: existingRows } = await ctx.appClient
-      .from('Upi Mapping')
-      .select('profile_key')
-      .eq('user_id', ctx.userId);
-
-    const toDelete = (existingRows || [])
-      .map((r) => r.profile_key)
-      .filter((k) => k && !keepKeys.has(k));
-
-    if (toDelete.length > 0) {
-      await ctx.appClient
+  if (ctx) {
+    try {
+      const { error } = await ctx.appClient
         .from('Upi Mapping')
         .delete()
         .eq('user_id', ctx.userId)
-        .in('profile_key', toDelete);
-    }
+        .eq('profile_key', profileKey);
 
-    if (safeList.length > 0) {
-      const payload = safeList.map((p) => toCloudUpiMappingRow(p, ctx.userId));
-      await ctx.appClient
-        .from('Upi Mapping')
-        .upsert(payload, { onConflict: 'user_id,profile_key' });
+      if (!error) {
+        return { ok: true, error: null };
+      }
+      console.warn('[TipUserMap] Direct cloud delete failed, retrying via API:', error.message);
+    } catch (e) {
+      console.warn('[TipUserMap] Direct cloud delete threw, retrying via API:', e?.message || e);
     }
-  } catch (e) {
-    console.warn('[TipUserMap] Cloud full sync error:', e?.message || e);
   }
+
+  const fallbackRes = await apiSyncUpiMapping('DELETE', null, `?profileKey=${encodeURIComponent(profileKey)}`);
+  if (!fallbackRes.ok && fallbackRes.status !== 401) {
+    console.warn('[TipUserMap] Cloud delete error:', fallbackRes.error);
+  }
+  return { ok: fallbackRes.ok, error: fallbackRes.status === 401 ? 'Not signed in' : fallbackRes.error || null };
+};
+
+const syncReplaceAllCloudMappings = async (list) => {
+  const safeList = Array.isArray(list) ? list.filter((p) => p?.profileKey) : [];
+  const ctx = await getAuthenticatedCloudContext();
+  if (ctx) {
+    try {
+      const keepKeys = new Set(safeList.map((p) => p.profileKey));
+      const { data: existingRows, error: selectErr } = await ctx.appClient
+        .from('Upi Mapping')
+        .select('profile_key')
+        .eq('user_id', ctx.userId);
+
+      if (selectErr) throw selectErr;
+
+      const toDelete = (existingRows || [])
+        .map((r) => r.profile_key)
+        .filter((k) => k && !keepKeys.has(k));
+
+      if (toDelete.length > 0) {
+        const { error: deleteErr } = await ctx.appClient
+          .from('Upi Mapping')
+          .delete()
+          .eq('user_id', ctx.userId)
+          .in('profile_key', toDelete);
+        if (deleteErr) throw deleteErr;
+      }
+
+      if (safeList.length > 0) {
+        const payload = safeList.map((p) => toCloudUpiMappingRow(p, ctx.userId));
+        const { error: upsertErr } = await ctx.appClient
+          .from('Upi Mapping')
+          .upsert(payload, { onConflict: 'user_id,profile_key' });
+        if (upsertErr) throw upsertErr;
+      }
+
+      return { ok: true, error: null };
+    } catch (e) {
+      console.warn('[TipUserMap] Direct cloud full sync failed, retrying via API:', e?.message || e);
+    }
+  }
+
+  const fallbackRes = await apiSyncUpiMapping('POST', { action: 'replaceAll', profiles: safeList });
+  if (!fallbackRes.ok && fallbackRes.status !== 401) {
+    console.warn('[TipUserMap] Cloud full sync error:', fallbackRes.error);
+  }
+  return { ok: fallbackRes.ok, error: fallbackRes.status === 401 ? 'Not signed in' : fallbackRes.error || null };
 };
 
 export const loadTipUserMappingsFromCloud = async (explicitUserId = null) => {
   if (typeof window === 'undefined') return getTipUserMappings();
   try {
-    const { createAuthClient, createClient } = await import('@/utils/supabase/client');
-    let userId = explicitUserId;
+    const { createAuthClient, createClient, getMultiChatAccessToken } = await import('@/utils/supabase/client');
+    const { parseJwtPayload } = await import('@/utils/supabase/swapToken');
+
+    let rows = null;
+    const token = await getMultiChatAccessToken();
+    let userId = explicitUserId || (token ? parseJwtPayload(token)?.sub : null) || null;
     if (!userId) {
       const { data: { session } } = await createAuthClient().auth.getSession();
       userId = session?.user?.id || null;
     }
-    if (!userId) return getTipUserMappings();
 
-    const appClient = createClient();
-    const { data: rows, error } = await appClient
-      .from('Upi Mapping')
-      .select('*')
-      .eq('user_id', userId)
-      .order('updated_at', { ascending: false });
+    if (token && userId) {
+      const appClient = createClient();
+      const { data, error } = await appClient
+        .from('Upi Mapping')
+        .select('*')
+        .eq('user_id', userId)
+        .order('updated_at', { ascending: false });
 
-    if (error) {
-      console.warn('[TipUserMap] Cloud load note:', error.message);
-      return getTipUserMappings();
+      if (!error && Array.isArray(data)) {
+        rows = data;
+      } else if (error) {
+        console.warn('[TipUserMap] Direct cloud load failed, retrying via API:', error.message);
+      }
     }
 
-    const cloudList = (rows || []).map(fromCloudUpiMappingRow).filter(Boolean);
+    if (!rows) {
+      const fallbackRes = await apiSyncUpiMapping('GET');
+      if (!fallbackRes.ok) {
+        if (fallbackRes.status !== 401) {
+          console.warn('[TipUserMap] Cloud load note:', fallbackRes.error);
+        }
+        return getTipUserMappings();
+      }
+      rows = Array.isArray(fallbackRes.data?.rows) ? fallbackRes.data.rows : [];
+    }
+
+    const cloudList = rows.map(fromCloudUpiMappingRow).filter(Boolean);
     const localList = getTipUserMappings();
 
-    // Merge local and cloud by profileKey without losing unsynced local aliases
+    // Merge local and cloud by profileKey without losing unsynced local additions
     const mergedMap = new Map();
     for (const item of cloudList) {
       mergedMap.set(item.profileKey, item);
     }
-    let hasLocalAdditions = false;
+    const localAdditions = [];
     for (const localItem of localList) {
       if (!localItem?.profileKey) continue;
       if (!mergedMap.has(localItem.profileKey)) {
-        mergedMap.set(localItem.profileKey, {
+        const normalizedLocal = {
           ...localItem,
           channelUrl: localItem.channelUrl || buildViewerChannelUrl(localItem),
-        });
-        hasLocalAdditions = true;
+        };
+        mergedMap.set(localItem.profileKey, normalizedLocal);
+        localAdditions.push(normalizedLocal);
       }
     }
 
     const merged = Array.from(mergedMap.values());
     saveTipUserMappings(merged);
 
-    if (hasLocalAdditions && merged.length > 0) {
-      await syncReplaceAllCloudMappings(merged);
+    if (localAdditions.length > 0) {
+      await syncUpsertCloudProfiles(localAdditions);
     }
     return merged;
   } catch (e) {
@@ -390,7 +479,7 @@ const extractViewerProfileFields = (viewerMsg) => {
     monthsSubscribed: viewerMsg.monthsSubscribed || null,
     channel: viewerMsg.channel || null,
   };
-  return { ...fields, channelUrl: buildViewerChannelUrl(fields) };
+  return { ...fields, channelUrl: viewerMsg.channelUrl || buildViewerChannelUrl(fields) };
 };
 
 /**
@@ -409,6 +498,8 @@ export const upsertTipUserMapping = (alias, viewerMsg) => {
   const now = Date.now();
 
   // Remove this alias from any other viewer first so alias -> profile remains unambiguous
+  const removedKeys = [];
+  const modifiedOtherProfiles = [];
   const cleaned = list
     .map((p) => {
       if (p.profileKey === profileKey || !Array.isArray(p.aliases)) return p;
@@ -416,7 +507,13 @@ export const upsertTipUserMapping = (alias, viewerMsg) => {
       if (idx === -1) return p;
       const nextAliases = p.aliases.filter((_, i) => i !== idx);
       const nextLabels = Array.isArray(p.aliasLabels) ? p.aliasLabels.filter((_, i) => i !== idx) : nextAliases;
-      return { ...p, aliases: nextAliases, aliasLabels: nextLabels };
+      const updatedOther = { ...p, aliases: nextAliases, aliasLabels: nextLabels, updatedAt: now };
+      if (nextAliases.length > 0) {
+        modifiedOtherProfiles.push(updatedOther);
+      } else {
+        removedKeys.push(p.profileKey);
+      }
+      return updatedOther;
     })
     .filter((p) => Array.isArray(p.aliases) && (p.aliases.length > 0 || p.profileKey === profileKey));
 
@@ -454,14 +551,20 @@ export const upsertTipUserMapping = (alias, viewerMsg) => {
   }
 
   saveTipUserMappings(cleaned);
-  syncReplaceAllCloudMappings(cleaned);
-  return { profile: savedProfile, previousSnapshot };
+  const syncPromise = (async () => {
+    const upsertRes = await syncUpsertCloudProfiles([savedProfile, ...modifiedOtherProfiles]);
+    for (const rk of removedKeys) {
+      await syncDeleteCloudProfile(rk);
+    }
+    return upsertRes;
+  })();
+  return { profile: savedProfile, previousSnapshot, syncPromise };
 };
 
 export const rollbackTipUserMapping = (previousSnapshot) => {
   if (!Array.isArray(previousSnapshot)) return;
   saveTipUserMappings(previousSnapshot);
-  syncReplaceAllCloudMappings(previousSnapshot);
+  return syncReplaceAllCloudMappings(previousSnapshot);
 };
 
 export const addAliasToProfile = (profileKey, alias) => {
@@ -469,29 +572,47 @@ export const addAliasToProfile = (profileKey, alias) => {
   const label = cleanDisplayAlias(alias);
   if (!norm || !profileKey) return;
   const list = getTipUserMappings();
+  const changedProfiles = [];
+  const removedKeys = [];
   const next = list
     .map((p) => {
       if (p.profileKey === profileKey) {
         if (p.aliases.includes(norm)) return p;
-        return {
+        const updated = {
           ...p,
           aliases: [...p.aliases, norm],
           aliasLabels: [...(p.aliasLabels || p.aliases), label || norm],
           updatedAt: Date.now(),
         };
+        changedProfiles.push(updated);
+        return updated;
       }
       if (!Array.isArray(p.aliases)) return p;
       const idx = p.aliases.indexOf(norm);
       if (idx === -1) return p;
-      return {
+      const nextAliases = p.aliases.filter((_, i) => i !== idx);
+      const updatedOther = {
         ...p,
-        aliases: p.aliases.filter((_, i) => i !== idx),
+        aliases: nextAliases,
         aliasLabels: (p.aliasLabels || p.aliases).filter((_, i) => i !== idx),
+        updatedAt: Date.now(),
       };
+      if (nextAliases.length > 0) {
+        changedProfiles.push(updatedOther);
+      } else {
+        removedKeys.push(p.profileKey);
+      }
+      return updatedOther;
     })
     .filter((p) => Array.isArray(p.aliases) && p.aliases.length > 0);
   saveTipUserMappings(next);
-  syncReplaceAllCloudMappings(next);
+  return (async () => {
+    const upsertRes = await syncUpsertCloudProfiles(changedProfiles);
+    for (const rk of removedKeys) {
+      await syncDeleteCloudProfile(rk);
+    }
+    return upsertRes;
+  })();
 };
 
 export const removeAliasFromProfile = (profileKey, alias) => {

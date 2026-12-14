@@ -9,7 +9,8 @@ import {
   deleteTipUserMapping,
   clearAllTipUserMappings,
   parseViewerChannelUrlInput,
-  createManualTipMapping
+  createManualTipMapping,
+  loadTipUserMappingsFromCloud
 } from '../utils/tipUserMap';
 import { AnimatePresence, motion } from 'framer-motion';
 import PlatformLogo from './PlatformLogo';
@@ -457,24 +458,42 @@ export default function SettingsDrawer({
       }
     } catch {
       // Offline / fast fallback already handled by localParsed
-    } finally {
-      createManualTipMapping(botAlias, resolvedProfile);
-      setManualBotName('');
-      setManualChannelUrl('');
-      setManualMapLoading(false);
     }
+
+    const created = createManualTipMapping(botAlias, resolvedProfile);
+    setManualBotName('');
+    setManualChannelUrl('');
+
+    if (created?.syncPromise) {
+      try {
+        const syncRes = await created.syncPromise;
+        if (syncRes && !syncRes.ok && syncRes.error && syncRes.error !== 'Not signed in') {
+          setManualMapError(`Saved locally, but Supabase sync reported: ${syncRes.error}`);
+        }
+      } catch {
+        // Non-blocking fallback
+      }
+    }
+    setManualMapLoading(false);
   };
 
   useEffect(() => {
     const syncMappings = () => setTipMappings(getTipUserMappings());
     syncMappings();
+    if (isOpen) {
+      loadTipUserMappingsFromCloud()
+        .then((synced) => {
+          if (Array.isArray(synced)) setTipMappings(synced);
+        })
+        .catch(() => {});
+    }
     window.addEventListener(TIP_MAP_UPDATED_EVENT, syncMappings);
     window.addEventListener('storage', syncMappings);
     return () => {
       window.removeEventListener(TIP_MAP_UPDATED_EVENT, syncMappings);
       window.removeEventListener('storage', syncMappings);
     };
-  }, [isOpen]);
+  }, [isOpen, activeTab]);
 
   const currentUserEmail = user?.email || (typeof window !== 'undefined' ? localStorage.getItem('prochat_user_email') : '');
 

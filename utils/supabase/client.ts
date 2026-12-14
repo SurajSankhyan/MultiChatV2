@@ -79,12 +79,17 @@ export async function getMultiChatAccessToken(): Promise<string | null> {
     data: { session },
   } = await authClient.auth.getSession();
 
-  if (!session?.access_token || !session.user?.id) {
-    clearMultiChatTokenCache();
-    return null;
+  let sessionUserId: string | null = session?.user?.id ?? null;
+
+  if (!sessionUserId) {
+    // Recover user identity from Central Auth server validation if local cookie chunk missed
+    const {
+      data: { user },
+    } = await authClient.auth.getUser().catch(() => ({ data: { user: null } }));
+    sessionUserId = user?.id ?? null;
   }
 
-  if (cachedMultiChatToken && isMultiChatTokenValid(cachedMultiChatToken.token, session.user.id)) {
+  if (cachedMultiChatToken && sessionUserId && isMultiChatTokenValid(cachedMultiChatToken.token, sessionUserId)) {
     return cachedMultiChatToken.token;
   }
 
@@ -101,25 +106,29 @@ export async function getMultiChatAccessToken(): Promise<string | null> {
 
       if (apiRes.ok) {
         const data = (await apiRes.json()) as { access_token?: string };
-        if (data?.access_token && isMultiChatTokenValid(data.access_token, session.user.id)) {
+        const tokenSub = data?.access_token ? parseJwtPayload(data.access_token)?.sub : null;
+        if (data?.access_token && isMultiChatTokenValid(data.access_token, sessionUserId || tokenSub)) {
           cachedMultiChatToken = {
             token: data.access_token,
-            userId: parseJwtPayload(data.access_token)?.sub || session.user.id,
+            userId: tokenSub || sessionUserId || null,
           };
           return cachedMultiChatToken.token;
         }
       }
 
-      // 2. Fallback: swap directly with Multi Chat Edge Function
-      const swapped = await exchangeCentralTokenForMultiChat(session.access_token);
-      if (swapped?.access_token) {
-        cachedMultiChatToken = {
-          token: swapped.access_token,
-          userId: parseJwtPayload(swapped.access_token)?.sub || session.user.id,
-        };
-        return cachedMultiChatToken.token;
+      // 2. Fallback: swap directly with Multi Chat Edge Function using browser Central Auth token
+      if (session?.access_token && sessionUserId) {
+        const swapped = await exchangeCentralTokenForMultiChat(session.access_token);
+        if (swapped?.access_token) {
+          cachedMultiChatToken = {
+            token: swapped.access_token,
+            userId: parseJwtPayload(swapped.access_token)?.sub || sessionUserId,
+          };
+          return cachedMultiChatToken.token;
+        }
       }
 
+      clearMultiChatTokenCache();
       return null;
     } catch (err) {
       console.error('[MultiChat Client] Failed to acquire swapped token:', err);

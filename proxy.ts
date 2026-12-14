@@ -1,4 +1,4 @@
-import { createServerClient, type CookieOptions } from '@supabase/ssr';
+import { createServerClient } from '@supabase/ssr';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { NextResponse, type NextRequest } from 'next/server';
 import {
@@ -28,45 +28,35 @@ export async function proxy(request: NextRequest) {
   // 1. Authenticate session against Central Auth
   const authSupabase = createServerClient(AUTH_SUPABASE_URL, AUTH_SUPABASE_ANON_KEY, {
     cookies: {
-      get(name: string) {
-        return request.cookies.get(name)?.value;
+      getAll() {
+        return request.cookies.getAll();
       },
-      set(name: string, value: string, options: CookieOptions) {
-        request.cookies.set({
-          name,
-          value,
-          ...options,
+      setAll(cookiesToSet, headers) {
+        cookiesToSet.forEach(({ name, value }) => {
+          request.cookies.set(name, value);
         });
         response = NextResponse.next({
-          request: {
-            headers: request.headers,
-          },
+          request,
         });
-        response.cookies.set({
-          name,
-          value,
-          ...options,
+        cookiesToSet.forEach(({ name, value, options }) => {
+          response.cookies.set(name, value, options);
         });
-      },
-      remove(name: string, options: CookieOptions) {
-        request.cookies.set({
-          name,
-          value: '',
-          ...options,
-        });
-        response = NextResponse.next({
-          request: {
-            headers: request.headers,
-          },
-        });
-        response.cookies.set({
-          name,
-          value: '',
-          ...options,
-        });
+        if (headers) {
+          Object.entries(headers).forEach(([key, value]) => {
+            response.headers.set(key, value);
+          });
+        }
       },
     },
   });
+
+  const redirectWithCookies = (url: string | URL) => {
+    const redirectResponse = NextResponse.redirect(url);
+    response.cookies.getAll().forEach((cookie) => {
+      redirectResponse.cookies.set(cookie);
+    });
+    return redirectResponse;
+  };
 
   const {
     data: { user },
@@ -98,7 +88,7 @@ export async function proxy(request: NextRequest) {
     } else {
       loginUrl.searchParams.set('next', '/dashboard');
     }
-    return NextResponse.redirect(loginUrl);
+    return redirectWithCookies(loginUrl);
   }
 
   // Resolve registration completeness from Central Auth metadata or Central Auth users table
@@ -134,13 +124,13 @@ export async function proxy(request: NextRequest) {
     if (pathname !== '/signup' && !isAllowedIncomplete) {
       const signupUrl = new URL('/signup', request.url);
       signupUrl.searchParams.set('email', user.email || '');
-      return NextResponse.redirect(signupUrl);
+      return redirectWithCookies(signupUrl);
     }
   }
 
   // Redirect completed users away from /login or /signup into /dashboard
   if (user && isRegistrationComplete && (pathname === '/login' || pathname === '/signup')) {
-    return NextResponse.redirect(new URL('/dashboard', request.url));
+    return redirectWithCookies(new URL('/dashboard', request.url));
   }
 
   // ── MULTI CHAT TOKEN SWAP & BAN CHECK (No Lazy Trial System) ──────────────
@@ -181,7 +171,7 @@ export async function proxy(request: NextRequest) {
         .maybeSingle();
 
       if (appUser?.is_banned) {
-        return NextResponse.redirect(new URL('/login?error=banned', request.url));
+        return redirectWithCookies(new URL('/login?error=banned', request.url));
       }
     }
   }
