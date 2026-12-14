@@ -73,7 +73,7 @@ function UpdatePasswordForm() {
     <div className="auth-page-container">
       <ParticlesComponent />
 
-      <div className="relative z-10 w-full max-w-[440px] px-4">
+      <div className="relative z-10 w-full max-w-[440px] px-4 py-6 my-auto">
         <div className="credentials-panel-content reset-modal-card w-full">
           {success ? (
             <div className="text-center space-y-4 py-4">

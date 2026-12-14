@@ -171,8 +171,9 @@ export default function App({ logout }) {
     if (persistDebounceRef.current) clearTimeout(persistDebounceRef.current);
     persistDebounceRef.current = setTimeout(() => {
       try {
-        const regularChats = messages.filter(m => !m.isSystemEvent).slice(-300);
-        const systemEvents = messages.filter(m => m.isSystemEvent).slice(-500);
+        const isEventMsg = (m) => Boolean(m && (m.isSystemEvent || m.eventType === 'gift' || m.isGift || m.giftDetails));
+        const regularChats = messages.filter(m => !isEventMsg(m)).slice(-300);
+        const systemEvents = messages.filter(isEventMsg);
 
         if (regularChats.length > 0) {
           localStorage.setItem('prochat_cached_chat_messages', JSON.stringify(regularChats));
@@ -206,18 +207,18 @@ export default function App({ logout }) {
         }
         next.push(item);
       }
-      // Prune regular messages to keep DOM and memory light, but PRESERVE all system events (up to 500)
-      if (next.length > 800) {
-        const events = [];
-        const regular = [];
-        for (let i = 0; i < next.length; i++) {
-          const m = next[i];
-          if (m.isSystemEvent) events.push(m);
-          else regular.push(m);
-        }
-        const slicedEvents = events.length > 500 ? events.slice(-500) : events;
-        const slicedRegular = regular.length > 400 ? regular.slice(-400) : regular;
-        const merged = [...slicedEvents, ...slicedRegular].sort((a, b) => (a.rawTimestamp || 0) - (b.rawTimestamp || 0));
+      // Prune regular chat messages to keep DOM and memory light, while preserving ALL events without any limit
+      const isEventMsg = (m) => Boolean(m && (m.isSystemEvent || m.eventType === 'gift' || m.isGift || m.giftDetails));
+      const events = [];
+      const regular = [];
+      for (let i = 0; i < next.length; i++) {
+        const m = next[i];
+        if (isEventMsg(m)) events.push(m);
+        else regular.push(m);
+      }
+      if (regular.length > 400) {
+        const slicedRegular = regular.slice(-400);
+        const merged = [...events, ...slicedRegular].sort((a, b) => (a.rawTimestamp || 0) - (b.rawTimestamp || 0));
         return merged;
       }
       return next;

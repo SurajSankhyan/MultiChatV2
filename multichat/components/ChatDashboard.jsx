@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { 
   Plus, 
@@ -470,6 +471,7 @@ export default function ChatDashboard({
   const [isParticipantsClosing, setIsParticipantsClosing] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
   const [bugOpen, setBugOpen] = useState(false);
+  const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const { hasUnread, markSeen } = useUpdatesSeenState();
 
   const [isInitialLoading, setIsInitialLoading] = useState(true);
@@ -670,12 +672,16 @@ export default function ChatDashboard({
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key !== 'Escape') return;
+      if (isMobileNavOpen) {
+        setIsMobileNavOpen(false);
+        return;
+      }
       if (
         selectedChatter ||
         selectedThreadMsg ||
         isSettingsOpen ||
         document.querySelector(
-          '[role="dialog"], [aria-modal="true"], .custom-tip-modal-overlay, .avatar-modal-overlay, .message-context-menu, .context-menu-backdrop, .more-options-menu, .profile-card.popover-open'
+          '[role="dialog"], [aria-modal="true"], .custom-tip-modal-overlay, .avatar-modal-overlay, .message-context-menu, .context-menu-backdrop, .more-options-menu, .profile-card.popover-open, .page-jump-popover'
         )
       ) {
         // Higher-priority popup/modal/menu handles this Escape first
@@ -689,7 +695,7 @@ export default function ChatDashboard({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [selectedChatter, selectedThreadMsg, isSettingsOpen, showParticipants, handleCloseParticipants]);
+  }, [isMobileNavOpen, selectedChatter, selectedThreadMsg, isSettingsOpen, showParticipants, handleCloseParticipants]);
 
   const handleBlockUser = (username) => {
     const lower = username.toLowerCase();
@@ -711,17 +717,13 @@ export default function ChatDashboard({
     });
   };
 
+  const isEventMessage = (m) => Boolean(m && (m.isSystemEvent || m.eventType === 'gift' || m.isGift || m.giftDetails));
+
   const handleClearChat = () => {
-    // Clear all messages (including system events) from state
-    setMessages([]);
-    // Wipe both caches from localStorage so they don't come back on refresh
+    // Clear only normal chat messages while preserving stored Events
+    setMessages(prev => prev.filter(m => isEventMessage(m)));
     if (typeof window !== 'undefined') {
       try { localStorage.removeItem('prochat_cached_chat_messages'); } catch (e) {}
-      try { localStorage.removeItem('prochat_cached_events'); } catch (e) {}
-      // Also record a new "cleared events at" timestamp to block any re-fetched historical events
-      const now = Date.now();
-      clearedEventsAtRef.current = now;
-      try { localStorage.setItem('multichat_cleared_events_at', now.toString()); } catch (e) {}
     }
   };
 
@@ -729,9 +731,22 @@ export default function ChatDashboard({
     const now = Date.now();
     clearedEventsAtRef.current = now;
     if (typeof window !== 'undefined') {
+      try { localStorage.removeItem('prochat_cached_events'); } catch (e) {}
       try { localStorage.setItem('multichat_cleared_events_at', now.toString()); } catch (e) {}
     }
-    setMessages(prev => prev.filter(m => !m.isSystemEvent));
+    setMessages(prev => prev.filter(m => !isEventMessage(m)));
+  };
+
+  const handleClearAll = () => {
+    // Clear all chat messages AND all stored events
+    setMessages([]);
+    if (typeof window !== 'undefined') {
+      try { localStorage.removeItem('prochat_cached_chat_messages'); } catch (e) {}
+      try { localStorage.removeItem('prochat_cached_events'); } catch (e) {}
+      const now = Date.now();
+      clearedEventsAtRef.current = now;
+      try { localStorage.setItem('multichat_cleared_events_at', now.toString()); } catch (e) {}
+    }
   };
 
   // Live Stream Chat Highlight Overlay State (Chat Overlay V5.2 Engine)
@@ -1210,7 +1225,7 @@ export default function ChatDashboard({
         selectedThreadMsg ||
         showParticipants ||
         document.querySelector(
-          '[role="dialog"], [aria-modal="true"], .show-settings-modal, .custom-tip-modal-overlay, .avatar-modal-overlay, .chatter-modal-overlay, .thread-modal-overlay, .message-context-menu, .context-menu-backdrop, .more-options-menu, .profile-card.popover-open'
+          '[role="dialog"], [aria-modal="true"], .show-settings-modal, .custom-tip-modal-overlay, .avatar-modal-overlay, .chatter-modal-overlay, .thread-modal-overlay, .message-context-menu, .context-menu-backdrop, .more-options-menu, .profile-card.popover-open, .page-jump-popover'
         )
       );
       if (hasOpenPopupOrModal) {
@@ -4041,9 +4056,7 @@ export default function ChatDashboard({
 
   const recentMessages = useMemo(() => {
     if (activeTab === 'events') {
-      const events = messages.filter(m => m.isSystemEvent);
-      if (events.length <= 200) return events;
-      return events.slice(-200);
+      return messages.filter(m => m.isSystemEvent || m.eventType === 'gift' || m.isGift || Boolean(m.giftDetails));
     }
     if (activeTab === 'mentions') {
       const mentions = messages.filter(m => checkIsMentioned(m.text, user, activeChannels));
@@ -4318,6 +4331,193 @@ export default function ChatDashboard({
     ? getChannelDisplayName(selectedCh) 
     : (activeTab === 'all' ? 'General' : activeTab === 'events' ? 'Events' : activeTab === 'mentions' ? 'Mentions' : activeTab);
 
+  const combinedMetricsPillNode = (
+    <Tooltip delayDuration={150}>
+      <TooltipTrigger asChild>
+        <div
+          className="combined-metrics-pill"
+          style={{ cursor: 'pointer', userSelect: 'none' }}
+        >
+          <div className="metric-pill-section" onClick={handleWatchersClick}>
+            {viewerDisplayMode === 'hidden' ? (
+              <EyeOffIcon size={14} color="var(--text-muted)" />
+            ) : (
+              <EyeIcon size={14} color="var(--text-muted)" />
+            )}
+            {viewerDisplayMode === 'hidden' ? (
+              <span>--</span>
+            ) : !hasAnyLive ? (
+              <span>0</span>
+            ) : viewerDisplayMode === 'individual' ? (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                {Object.keys(activeViewersByPlatform).length > 0 ? (
+                  Object.entries(activeViewersByPlatform).map(([platform, count]) => (
+                    <span key={platform} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                      <PlatformLogo platform={platform} size={12} />
+                      <span>{count}</span>
+                    </span>
+                  ))
+                ) : (
+                  <span>0</span>
+                )}
+              </span>
+            ) : (
+              <span>{displayViewerCount}</span>
+            )}
+          </div>
+          <div className="metric-pill-divider" />
+          <StreamUptimeBadge
+            activeChannels={activeChannels}
+            streamStartTimes={streamStartTimes}
+            platformStatuses={platformStatuses}
+            youtubeShortsChannels={youtubeShortsChannels}
+            streamViewers={streamViewers}
+            uptimeDisplayMode={uptimeDisplayMode}
+            onClick={handleUptimeClick}
+            PlatformLogo={PlatformLogo}
+          />
+          {(hasYoutubeChannel || !hasAnyLive) && (
+            <>
+              <div className="metric-pill-divider" />
+              <div className="metric-pill-section" onClick={handleLikesClick}>
+                <LikeIcon size={14} color="var(--text-muted)" />
+                {likesDisplayMode === 'hidden' ? (
+                  <span>--</span>
+                ) : !hasAnyLive ? (
+                  <span>0</span>
+                ) : likesDisplayMode === 'individual' ? (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                    {Object.keys(activeLikesByPlatform).length > 0 ? (
+                      Object.entries(activeLikesByPlatform).map(([platform, count]) => (
+                        <span key={platform} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                          <PlatformLogo platform={platform} size={12} />
+                          <span>{formatLikesNumber(count)}</span>
+                        </span>
+                      ))
+                    ) : (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                        <PlatformLogo platform="youtube" size={12} />
+                        <span>0</span>
+                      </span>
+                    )}
+                  </span>
+                ) : (
+                  <span>{formatLikesNumber(displayLikesCount)}</span>
+                )}
+              </div>
+              <div className="metric-pill-divider" />
+              <div className="metric-pill-section" onClick={handleSuperchatClick}>
+                <EarningIcon size={14} color="#eab308" currency={currencySymbol} />
+                {!hasAnyLive || superchatDisplayMode === 'hidden' ? (
+                  <span>--</span>
+                ) : (
+                  <span>{formatSuperchatAmount(liveSuperchatTotal)}</span>
+                )}
+              </div>
+              <div className="metric-pill-divider" />
+              <div className="metric-pill-section" onClick={handleMembershipClick}>
+                <MembershipIcon size={14} color="#10b981" />
+                {!hasAnyLive || membershipDisplayMode === 'hidden' ? (
+                  <span>--</span>
+                ) : (
+                  <span>{liveMembershipCount}</span>
+                )}
+              </div>
+              {hasAnyLive && liveJewelsTotal > 0 && (
+                <>
+                  <div className="metric-pill-divider" />
+                  <div className="metric-pill-section" onClick={handleJewelsClick}>
+                    <YoutubeJewelIcon size={14} />
+                    {jewelsDisplayMode === 'hidden' ? (
+                      <span>--</span>
+                    ) : (
+                      <span>{liveJewelsTotal.toLocaleString('en-US')}</span>
+                    )}
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" align="center">
+        {activeEnabledChannels.length > 0 ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            {(() => {
+              const channelsToDisplay = hasAnyLive ? liveChannels : enabledChannels;
+
+              return channelsToDisplay.map(ch => {
+                const cleanName = ch.name.toLowerCase().replace(/^@+/, '').trim();
+                const rawClean = ch.name.toLowerCase().replace('@', '').trim();
+                const lowerName = ch.name.toLowerCase();
+                const v = streamViewers[`${ch.platform}_${cleanName}`] ?? streamViewers[`${ch.platform}_${rawClean}`] ?? streamViewers[`${ch.platform}_@${cleanName}`] ?? streamViewers[`${ch.platform}_${ch.name}`] ?? streamViewers[`${ch.platform}_${lowerName}`] ?? 0;
+                const l = streamLikes[`${ch.platform}_${cleanName}`] ?? streamLikes[`${ch.platform}_${rawClean}`] ?? streamLikes[`${ch.platform}_@${cleanName}`] ?? streamLikes[`${ch.platform}_${ch.name}`] ?? streamLikes[`${ch.platform}_${lowerName}`] ?? 0;
+                const startTime = streamStartTimes[`${ch.platform}_${cleanName}`] ??
+                                  streamStartTimes[`${ch.platform}_${rawClean}`] ??
+                                  streamStartTimes[`${ch.platform}_@${cleanName}`] ??
+                                  streamStartTimes[`${ch.platform}_@${rawClean}`] ??
+                                  streamStartTimes[`${ch.platform}_${ch.name}`] ??
+                                  streamStartTimes[`${ch.platform}_${lowerName}`];
+
+                const isConnected = platformStatuses[`${ch.platform}_${cleanName}`] === 'connected' || platformStatuses[`${ch.platform}_${rawClean}`] === 'connected';
+                const isStreamLive = v > 0 || l > 0 || (isConnected && !!startTime);
+
+                const isYoutube = ch.platform === 'youtube';
+                let durationStr = 'offline';
+                if (isStreamLive) {
+                  durationStr = 'Live';
+                  if (startTime) {
+                    const startMs = parseStartTimeMs(startTime);
+                    if (startMs && !isNaN(startMs)) {
+                      const diffSecs = Math.floor((Date.now() - startMs) / 1000);
+                      if (diffSecs >= 0) {
+                        durationStr = formatUptime(diffSecs);
+                      }
+                    }
+                  }
+                }
+                return (
+                  <div key={ch.id} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <PlatformLogo platform={ch.platform} isShorts={isYoutubeShortsChannel(youtubeShortsChannels, ch)} size={12} />
+                    <span style={{ fontWeight: 600 }}>{getChannelDisplayName(ch)}:</span>
+                    <span>
+                      {v} viewers
+                      {isYoutube ? ` • ${formatLikesNumber(l)} likes` : ''}
+                      {` (${durationStr})`}
+                    </span>
+                  </div>
+                );
+              });
+            })()}
+            {hasYoutubeChannel && (
+              <>
+                <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '6px', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
+                  <EarningIcon size={12} color="#eab308" currency={currencySymbol} />
+                  <span style={{ fontWeight: 600 }}>Super Chats:</span>
+                  <span>{formatSuperchatAmount(liveSuperchatTotal)} ({liveSuperchatCount} {liveSuperchatCount === 1 ? 'donation' : 'donations'})</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
+                  <MembershipIcon size={12} color="#10b981" />
+                  <span style={{ fontWeight: 600 }}>Memberships:</span>
+                  <span>{liveMembershipCount} {liveMembershipCount === 1 ? 'member' : 'members'}</span>
+                </div>
+                {hasAnyLive && liveJewelsTotal > 0 && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
+                    <YoutubeJewelIcon size={12} />
+                    <span style={{ fontWeight: 600 }}>Jewels:</span>
+                    <span>{liveJewelsTotal.toLocaleString('en-US')} ({liveJewelsCount} {liveJewelsCount === 1 ? 'gift' : 'gifts'})</span>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        ) : (
+          'No active streams'
+        )}
+      </TooltipContent>
+    </Tooltip>
+  );
+
   return (
     <div className={`dashboard-container theme-${settings.theme} ${settings?.cleanUi ? 'clean-ui-active' : ''}`} id="main-content" style={{ display: 'flex' }}>
       {/* Dashboard Top Header */}
@@ -4342,195 +4542,13 @@ export default function ChatDashboard({
             </TooltipContent>
           </Tooltip>
           <Link href="/" className="header-brand-link" aria-label="MultiChat Home">
-            <BrandLogo />
+            <BrandLogo className="brand-logo-full" />
+            <BrandLogo compact className="brand-logo-compact" />
           </Link>
         </div>
 
         <div className="header-center">
-          <Tooltip delayDuration={150}>
-            <TooltipTrigger asChild>
-              <div 
-                className="combined-metrics-pill"
-                style={{ cursor: 'pointer', userSelect: 'none' }}
-              >
-                <div className="metric-pill-section" onClick={handleWatchersClick}>
-                  {viewerDisplayMode === 'hidden' ? (
-                    <EyeOffIcon size={14} color="var(--text-muted)" />
-                  ) : (
-                    <EyeIcon size={14} color="var(--text-muted)" />
-                  )}
-                  {viewerDisplayMode === 'hidden' ? (
-                    <span>--</span>
-                  ) : !hasAnyLive ? (
-                    <span>0</span>
-                  ) : viewerDisplayMode === 'individual' ? (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                      {Object.keys(activeViewersByPlatform).length > 0 ? (
-                        Object.entries(activeViewersByPlatform).map(([platform, count]) => (
-                          <span key={platform} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                            <PlatformLogo platform={platform} size={12} />
-                            <span>{count}</span>
-                          </span>
-                        ))
-                      ) : (
-                        <span>0</span>
-                      )}
-                    </span>
-                  ) : (
-                    <span>{displayViewerCount}</span>
-                  )}
-                </div>
-                <div className="metric-pill-divider" />
-                <StreamUptimeBadge
-                  activeChannels={activeChannels}
-                  streamStartTimes={streamStartTimes}
-                  platformStatuses={platformStatuses}
-                  youtubeShortsChannels={youtubeShortsChannels}
-                  streamViewers={streamViewers}
-                  uptimeDisplayMode={uptimeDisplayMode}
-                  onClick={handleUptimeClick}
-                  PlatformLogo={PlatformLogo}
-                />
-                {(hasYoutubeChannel || !hasAnyLive) && (
-                  <>
-                    <div className="metric-pill-divider" />
-                    <div className="metric-pill-section" onClick={handleLikesClick}>
-                      <LikeIcon size={14} color="var(--text-muted)" />
-                      {likesDisplayMode === 'hidden' ? (
-                        <span>--</span>
-                      ) : !hasAnyLive ? (
-                        <span>0</span>
-                      ) : likesDisplayMode === 'individual' ? (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                          {Object.keys(activeLikesByPlatform).length > 0 ? (
-                            Object.entries(activeLikesByPlatform).map(([platform, count]) => (
-                              <span key={platform} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                                <PlatformLogo platform={platform} size={12} />
-                                <span>{formatLikesNumber(count)}</span>
-                              </span>
-                            ))
-                          ) : (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                              <PlatformLogo platform="youtube" size={12} />
-                              <span>0</span>
-                            </span>
-                          )}
-                        </span>
-                      ) : (
-                        <span>{formatLikesNumber(displayLikesCount)}</span>
-                      )}
-                    </div>
-                    <div className="metric-pill-divider" />
-                    <div className="metric-pill-section" onClick={handleSuperchatClick}>
-                      <EarningIcon size={14} color="#eab308" currency={currencySymbol} />
-                      {!hasAnyLive || superchatDisplayMode === 'hidden' ? (
-                        <span>--</span>
-                      ) : (
-                        <span>{formatSuperchatAmount(liveSuperchatTotal)}</span>
-                      )}
-                    </div>
-                    <div className="metric-pill-divider" />
-                    <div className="metric-pill-section" onClick={handleMembershipClick}>
-                      <MembershipIcon size={14} color="#10b981" />
-                      {!hasAnyLive || membershipDisplayMode === 'hidden' ? (
-                        <span>--</span>
-                      ) : (
-                        <span>{liveMembershipCount}</span>
-                      )}
-                    </div>
-                    {hasAnyLive && liveJewelsTotal > 0 && (
-                      <>
-                        <div className="metric-pill-divider" />
-                        <div className="metric-pill-section" onClick={handleJewelsClick}>
-                          <YoutubeJewelIcon size={14} />
-                          {jewelsDisplayMode === 'hidden' ? (
-                            <span>--</span>
-                          ) : (
-                            <span>{liveJewelsTotal.toLocaleString('en-US')}</span>
-                          )}
-                        </div>
-                      </>
-                    )}
-                  </>
-                )}
-              </div>
-            </TooltipTrigger>
-            <TooltipContent side="bottom" align="center">
-              {activeEnabledChannels.length > 0 ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  {(() => {
-                    const channelsToDisplay = hasAnyLive ? liveChannels : enabledChannels;
-
-                    return channelsToDisplay.map(ch => {
-                      const cleanName = ch.name.toLowerCase().replace(/^@+/, '').trim();
-                      const rawClean = ch.name.toLowerCase().replace('@', '').trim();
-                      const lowerName = ch.name.toLowerCase();
-                      const v = streamViewers[`${ch.platform}_${cleanName}`] ?? streamViewers[`${ch.platform}_${rawClean}`] ?? streamViewers[`${ch.platform}_@${cleanName}`] ?? streamViewers[`${ch.platform}_${ch.name}`] ?? streamViewers[`${ch.platform}_${lowerName}`] ?? 0;
-                      const l = streamLikes[`${ch.platform}_${cleanName}`] ?? streamLikes[`${ch.platform}_${rawClean}`] ?? streamLikes[`${ch.platform}_@${cleanName}`] ?? streamLikes[`${ch.platform}_${ch.name}`] ?? streamLikes[`${ch.platform}_${lowerName}`] ?? 0;
-                      const startTime = streamStartTimes[`${ch.platform}_${cleanName}`] ?? 
-                                        streamStartTimes[`${ch.platform}_${rawClean}`] ?? 
-                                        streamStartTimes[`${ch.platform}_@${cleanName}`] ?? 
-                                        streamStartTimes[`${ch.platform}_@${rawClean}`] ?? 
-                                        streamStartTimes[`${ch.platform}_${ch.name}`] ?? 
-                                        streamStartTimes[`${ch.platform}_${lowerName}`];
-                      
-                      const isConnected = platformStatuses[`${ch.platform}_${cleanName}`] === 'connected' || platformStatuses[`${ch.platform}_${rawClean}`] === 'connected';
-                      const isStreamLive = v > 0 || l > 0 || (isConnected && !!startTime);
-                      
-                      const isYoutube = ch.platform === 'youtube';
-                      let durationStr = 'offline';
-                      if (isStreamLive) {
-                        durationStr = 'Live';
-                        if (startTime) {
-                          const startMs = parseStartTimeMs(startTime);
-                          if (startMs && !isNaN(startMs)) {
-                            const diffSecs = Math.floor((Date.now() - startMs) / 1000);
-                            if (diffSecs >= 0) {
-                              durationStr = formatUptime(diffSecs);
-                            }
-                          }
-                        }
-                      }
-                      return (
-                        <div key={ch.id} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <PlatformLogo platform={ch.platform} isShorts={isYoutubeShortsChannel(youtubeShortsChannels, ch)} size={12} />
-                          <span style={{ fontWeight: 600 }}>{getChannelDisplayName(ch)}:</span>
-                          <span>
-                            {v} viewers
-                            {isYoutube ? ` • ${formatLikesNumber(l)} likes` : ''} 
-                            {` (${durationStr})`}
-                          </span>
-                        </div>
-                      );
-                    });
-                  })()}
-                  {hasYoutubeChannel && (
-                    <>
-                      <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '6px', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
-                        <EarningIcon size={12} color="#eab308" currency={currencySymbol} />
-                        <span style={{ fontWeight: 600 }}>Super Chats:</span>
-                        <span>{formatSuperchatAmount(liveSuperchatTotal)} ({liveSuperchatCount} {liveSuperchatCount === 1 ? 'donation' : 'donations'})</span>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
-                        <MembershipIcon size={12} color="#10b981" />
-                        <span style={{ fontWeight: 600 }}>Memberships:</span>
-                        <span>{liveMembershipCount} {liveMembershipCount === 1 ? 'member' : 'members'}</span>
-                      </div>
-                      {hasAnyLive && liveJewelsTotal > 0 && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
-                          <YoutubeJewelIcon size={12} />
-                          <span style={{ fontWeight: 600 }}>Jewels:</span>
-                          <span>{liveJewelsTotal.toLocaleString('en-US')} ({liveJewelsCount} {liveJewelsCount === 1 ? 'gift' : 'gifts'})</span>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              ) : (
-                'No active streams'
-              )}
-            </TooltipContent>
-          </Tooltip>
+          {combinedMetricsPillNode}
         </div>
 
         <div className="header-right" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -4580,6 +4598,8 @@ export default function ChatDashboard({
             }
             roleLabel="Live Workspace"
             onLogout={logout}
+            mobileBreakpoint={768}
+            onMobileDrawerOpen={() => setIsMobileNavOpen((prev) => !prev)}
             showDashboardLink={false}
             extraMenuContent={
               <button
@@ -4792,6 +4812,10 @@ export default function ChatDashboard({
         {/* Unified Chat Feed & Input */}
         <section id="all-messages-container" className="full-width" style={{ position: 'relative' }}>
           {recentMessages.length === 0 && <SpidermanPet />}
+          {/* Mobile / Vertical Metrics Pill (placed cleanly below dashboard-header & above breadcrumb-container) */}
+          <div className="mobile-metrics-bar">
+            {combinedMetricsPillNode}
+          </div>
           {/* Breadcrumb path */}
           <div className="breadcrumb-container">
             <div className="breadcrumb-left">
@@ -4911,6 +4935,8 @@ export default function ChatDashboard({
             onUnbanUser={handleUnbanUser}
             onToggleModerator={handleToggleModerator}
             onClearChat={handleClearChat}
+            onClearEvents={handleClearEvents}
+            onClearAll={handleClearAll}
             onConnectChannel={() => handleOpenSettings('channels')}
             onExploreEvents={() => setActiveTab('events')}
             user={user}
@@ -4927,6 +4953,8 @@ export default function ChatDashboard({
             onSendMessage={handleSendMessage}
             onToggleSettings={() => handleOpenSettings('appearance')}
             onClearChat={handleClearChat}
+            onClearEvents={handleClearEvents}
+            onClearAll={handleClearAll}
             youtubeShortsChannels={youtubeShortsChannels}
             resolvedStreamerNames={resolvedStreamerNames}
             youtubeChatMode={settings.youtubeChatMode || 'live'}
@@ -5156,6 +5184,152 @@ export default function ChatDashboard({
         setBugOpen={setBugOpen}
         onMarkUpdatesSeen={markSeen}
       />
+
+      {typeof document !== 'undefined' && createPortal(
+        <>
+          <div
+            id="mobileNavOverlay"
+            className={`mobile-nav-overlay dashboard-mobile-overlay ${isMobileNavOpen ? 'open' : ''}`}
+            aria-hidden={!isMobileNavOpen}
+            onClick={() => setIsMobileNavOpen(false)}
+          />
+          <div
+            id="mobileNavDrawer"
+            className={`mobile-nav-drawer dashboard-mobile-drawer ${isMobileNavOpen ? 'open' : ''}`}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mobile Navigation & Metrics"
+          >
+            <div className="flex items-center justify-between pb-4 border-b border-white/10 mb-4">
+              <Link
+                href="/"
+                className="brand-logo flex items-center gap-2.5"
+                onClick={() => setIsMobileNavOpen(false)}
+              >
+                <BrandLogo compact />
+                <span className="font-outfit font-bold text-white text-base tracking-tight">MultiChat</span>
+              </Link>
+              <button
+                type="button"
+                id="closeMobileNavBtn"
+                onClick={() => setIsMobileNavOpen(false)}
+                className="w-9 h-9 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition-all cursor-pointer active:scale-95"
+                aria-label="Close menu"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div id="mobile-drawer-profile-section">
+              <div className="mobile-drawer-profile-row">
+                <div className="mobile-drawer-avatar-wrap">
+                  <img
+                    id="mobileDrawerAvatar"
+                    src={
+                      user?.avatar &&
+                      (user.avatar.startsWith('http://') ||
+                        user.avatar.startsWith('https://') ||
+                        user.avatar.startsWith('data:'))
+                        ? user.avatar
+                        : '/user.svg'
+                    }
+                    alt={user?.username || 'Streamer'}
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+                <div className="mobile-drawer-user-info">
+                  <div id="mobileDrawerName">{user?.username || 'Streamer'}</div>
+                  <div id="mobileDrawerEmail">{user?.email || 'Live Workspace'}</div>
+                  <div>
+                    <span id="mobileDrawerRole">Live Workspace</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-1 mb-4 pb-4 border-b border-white/10">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 px-3 mb-1.5">
+                Workspace
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileNavOpen(false);
+                  handleOpenSettings('appearance');
+                }}
+                className="mobile-drawer-link"
+              >
+                <SettingsIcon size={18} />
+                <span className="flex-1 font-semibold text-sm">Dashboard Settings</span>
+                <ChevronRight className="w-4 h-4 text-zinc-500" />
+              </button>
+            </div>
+
+            <div className="space-y-1 mb-4">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 px-3 mb-1.5">
+                More Options
+              </div>
+              <Link
+                href="/connect-youtube"
+                onClick={() => setIsMobileNavOpen(false)}
+                className="mobile-drawer-link"
+              >
+                <img src="/youtube.svg" alt="YouTube Connect" />
+                <span className="flex-1 font-semibold text-sm">YouTube Connect</span>
+              </Link>
+              <Link
+                href="/overlay"
+                onClick={() => setIsMobileNavOpen(false)}
+                className="mobile-drawer-link"
+              >
+                <img src="/multiplatform.svg" alt="OBS Overlay" />
+                <span className="flex-1 font-semibold text-sm">OBS Overlay</span>
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileNavOpen(false);
+                  setUpdatesOpen(true);
+                  markSeen();
+                }}
+                className="mobile-drawer-link"
+              >
+                <img src="/info.svg" alt="Release Notes" />
+                <span className="flex-1 font-semibold text-sm">What&apos;s New</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileNavOpen(false);
+                  setBugOpen(true);
+                }}
+                className="mobile-drawer-link"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 43 42" className="mobile-drawer-icon">
+                  <path strokeWidth="4" stroke="#cfcfcf" d="M20 7H23C26.866 7 30 10.134 30 14V28.5C30 33.1944 26.1944 37 21.5 37C16.8056 37 13 33.1944 13 28.5V14C13 10.134 16.134 7 20 7Z" />
+                  <path strokeLinecap="round" strokeWidth="4" stroke="#cfcfcf" d="M18 2V7M25 2V7M31 22H41M2 22H12M12.58 15.27C3.5 15.27 5 12 5 4M12.38 29.39C3.2 29.39 4.72 32.47 4.72 40.03M30 14.9C39.05 15.55 37.8 12.19 38.37 4.21M30 29.74C39.15 29.12 37.87 32.3 38.46 39.84" />
+                </svg>
+                <span className="flex-1 font-semibold text-sm">Report a Bug</span>
+              </button>
+            </div>
+
+            <div className="mt-auto pt-4 border-t border-white/10">
+              <button
+                type="button"
+                id="mobileDrawerLogoutBtn"
+                onClick={() => {
+                  setIsMobileNavOpen(false);
+                  if (logout) logout();
+                }}
+                className="w-full py-2.5 rounded-xl border border-white/12 bg-white/[0.04] text-zinc-200 hover:border-red-500 hover:bg-red-600 hover:text-white transition-all font-semibold text-xs cursor-pointer"
+              >
+                Sign Out
+              </button>
+            </div>
+          </div>
+        </>,
+        document.body
+      )}
     </div>
   );
 }

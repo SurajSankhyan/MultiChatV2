@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Sliders, MoreHorizontal, Trash2, MessageSquare, Globe, Lock, Volume2 } from 'lucide-react';
-import { TrashIcon, SpeakerIcon, SettingsIcon } from './CustomIcons';
+import { TrashIcon, AssetTrashIcon, SpeakerIcon, SettingsIcon } from './CustomIcons';
 import PlatformLogo from './PlatformLogo';
 import { Tooltip, TooltipTrigger, TooltipContent } from './ui/interfaces-tooltip';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -82,6 +82,8 @@ export default function ChatInput({
   onSendMessage, 
   onToggleSettings,
   onClearChat,
+  onClearEvents,
+  onClearAll,
   youtubeShortsChannels = new Set(),
   resolvedStreamerNames = {},
   youtubeChatMode = 'live',
@@ -473,12 +475,34 @@ export default function ChatInput({
                   type="button"
                   className="bottom-actions-dropdown-item destructive"
                   onClick={() => {
-                    onClearChat();
+                    if (onClearChat) onClearChat();
                     setIsActionsOpen(false);
                   }}
                 >
                   <TrashIcon size={14} style={{ marginRight: '8px' }} />
                   Clear Chat
+                </button>
+                <button 
+                  type="button"
+                  className="bottom-actions-dropdown-item destructive"
+                  onClick={() => {
+                    if (onClearEvents) onClearEvents();
+                    setIsActionsOpen(false);
+                  }}
+                >
+                  <AssetTrashIcon size={14} style={{ marginRight: '8px' }} />
+                  Clear Events
+                </button>
+                <button 
+                  type="button"
+                  className="bottom-actions-dropdown-item destructive clear-all-item"
+                  onClick={() => {
+                    if (onClearAll) onClearAll();
+                    setIsActionsOpen(false);
+                  }}
+                >
+                  <AssetTrashIcon size={14} className="clear-all-trash-icon" style={{ marginRight: '8px' }} />
+                  Clear All
                 </button>
               </motion.div>
             )}

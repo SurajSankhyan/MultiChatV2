@@ -338,14 +338,14 @@ export default function ConnectYoutubePage() {
         </Reveal>
 
         {/* 3-CARD HORIZONTAL DASHBOARD GRID */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch">
           {/* CARD 1: DOWNLOAD COMPANION APP */}
           <Reveal delay={0.05} className="h-full">
             <div className="perf-card h-full bg-[#0d0d0d] border border-white/[0.12] hover:border-white/[0.22] rounded-2xl p-6 sm:p-8 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_12px_36px_rgba(0,0,0,0.65)] flex flex-col justify-between transition-[transform,border-color,box-shadow] duration-300 hover:-translate-y-0.5 relative overflow-hidden">
               <div className="absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-white/20 to-transparent" />
 
               <div>
-                <div className="flex items-center justify-between mb-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
                   <span className="text-xs font-mono font-bold text-zinc-300 bg-black border border-white/[0.12] px-2.5 py-1 rounded-lg">
                     STEP 01
                   </span>
@@ -389,7 +389,7 @@ export default function ConnectYoutubePage() {
               <div className="absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-white/20 to-transparent" />
 
               <div>
-                <div className="flex items-center justify-between mb-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
                   <span className="text-xs font-mono font-bold text-zinc-300 bg-black border border-white/[0.12] px-2.5 py-1 rounded-lg">
                     STEP 02
                   </span>
@@ -484,7 +484,7 @@ export default function ConnectYoutubePage() {
               ) : pairingCode ? (
                 <div className="space-y-4">
                   <div className="w-full py-4 px-4 bg-black border border-white/[0.18] rounded-xl flex flex-col items-center justify-center gap-3 shadow-inner">
-                    <span className="font-mono text-xl sm:text-3xl font-extrabold tracking-widest text-white select-all break-all text-center">
+                    <span className="font-mono text-xl sm:text-2xl xl:text-3xl font-extrabold tracking-widest text-white select-all break-all text-center">
                       {pairingCode}
                     </span>
 
@@ -498,7 +498,7 @@ export default function ConnectYoutubePage() {
                     </button>
                   </div>
 
-                  <div className="p-3 bg-black border border-white/[0.12] rounded-xl flex items-center justify-between text-xs">
+                  <div className="p-3 bg-black border border-white/[0.12] rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-2 text-zinc-400">
                       <Clock size={14} className={timeLeft > 0 ? 'text-white animate-pulse' : 'text-zinc-600'} />
                       <span>
@@ -536,12 +536,12 @@ export default function ConnectYoutubePage() {
           </Reveal>
 
           {/* CARD 3: REAL-TIME VERIFICATION & CONNECTED STATUS */}
-          <Reveal delay={0.15} className="h-full">
+          <Reveal delay={0.15} className="h-full md:col-span-2 lg:col-span-1">
             <div className="perf-card h-full bg-[#0d0d0d] border border-white/[0.12] hover:border-white/[0.22] rounded-2xl p-6 sm:p-8 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_12px_36px_rgba(0,0,0,0.65)] flex flex-col justify-between transition-[transform,border-color,box-shadow] duration-300 hover:-translate-y-0.5 relative overflow-hidden">
               <div className="absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-white/20 to-transparent" />
 
               <div>
-                <div className="flex items-center justify-between mb-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
                   <span className="text-xs font-mono font-bold text-zinc-300 bg-black border border-white/[0.12] px-2.5 py-1 rounded-lg">
                     STEP 03
                   </span>
@@ -575,11 +575,11 @@ export default function ConnectYoutubePage() {
                     <span>Connected &amp; Ready</span>
                   </div>
 
-                  <p className="text-xs font-medium text-zinc-300 mb-2">
+                  <p className="text-xs font-medium text-zinc-300 mb-2 max-w-full truncate">
                     {connectedChannel.channel_name || connectedChannel.custom_handle || '@channel'}
                   </p>
 
-                  <div className="flex items-center gap-3 text-[11px] text-zinc-400 bg-[#0d0d0d] px-3.5 py-1.5 rounded-lg border border-white/[0.12] mb-4">
+                  <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-zinc-400 bg-[#0d0d0d] px-3.5 py-1.5 rounded-lg border border-white/[0.12] mb-4">
                     <span>{connectedChannel.subscribers || 0} Subs</span>
                     <span>•</span>
                     <span>{connectedChannel.total_views || 0} Views</span>
@@ -611,7 +611,7 @@ export default function ConnectYoutubePage() {
 
         {/* BOTTOM HORIZONTAL STEP WORKFLOW PROGRESS BAR */}
         <Reveal delay={0.18}>
-          <div className="p-6 bg-[#0d0d0d] border border-white/[0.12] rounded-2xl flex flex-col md:flex-row items-center justify-between gap-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+          <div className="p-5 sm:p-6 bg-[#0d0d0d] border border-white/[0.12] rounded-2xl flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
             <div className="flex items-center gap-3">
               <Sparkles size={18} className="text-white shrink-0" />
               <div>
@@ -625,7 +625,7 @@ export default function ConnectYoutubePage() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 sm:gap-4 text-xs font-mono text-zinc-400 overflow-x-auto w-full md:w-auto">
+            <div className="flex items-center gap-2 sm:gap-3 text-xs font-mono text-zinc-400 overflow-x-auto w-full lg:w-auto pb-1 lg:pb-0">
               <span className="bg-black px-3.5 py-1.5 rounded-lg border border-white/[0.12] shrink-0">01 Download App</span>
               <ChevronRight size={14} className="text-zinc-600 shrink-0" />
               <span className="bg-black px-3.5 py-1.5 rounded-lg border border-white/[0.12] shrink-0">02 Copy Passcode</span>
@@ -646,7 +646,7 @@ export default function ConnectYoutubePage() {
         onClose={() => setIsUnlinkModalOpen(false)}
         className="max-w-md"
       >
-        <div className="bg-[#0d0d0d] border border-white/[0.12] rounded-2xl p-6 shadow-[0_24px_60px_rgba(0,0,0,0.98),inset_0_1px_0_rgba(255,255,255,0.08)] relative">
+        <div className="bg-[#0d0d0d] border border-white/[0.12] rounded-2xl p-6 max-h-[90vh] overflow-y-auto shadow-[0_24px_60px_rgba(0,0,0,0.98),inset_0_1px_0_rgba(255,255,255,0.08)] relative">
           <button
             type="button"
             onClick={() => setIsUnlinkModalOpen(false)}
@@ -694,7 +694,7 @@ export default function ConnectYoutubePage() {
         onClose={() => setIsMacModalOpen(false)}
         className="max-w-md"
       >
-        <div className="bg-[#0d0d0d] border border-white/[0.12] rounded-2xl p-6 shadow-[0_24px_60px_rgba(0,0,0,0.98),inset_0_1px_0_rgba(255,255,255,0.08)] relative">
+        <div className="bg-[#0d0d0d] border border-white/[0.12] rounded-2xl p-6 max-h-[90vh] overflow-y-auto shadow-[0_24px_60px_rgba(0,0,0,0.98),inset_0_1px_0_rgba(255,255,255,0.08)] relative">
           <button
             type="button"
             onClick={() => setIsMacModalOpen(false)}

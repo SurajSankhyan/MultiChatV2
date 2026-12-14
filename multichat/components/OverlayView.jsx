@@ -908,7 +908,7 @@ function RollingOverlayView() {
               )}
 
               {/* 4. Main message row */}
-              <div className="chat-message-main-row" style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-start', gap: '4px', width: '100%' }}>
+              <div className="chat-message-main-row" style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-start', gap: '4px', width: '100%', minWidth: 0 }}>
                 {showAvatarForPlatform(msg.platform) && (
                   <img 
                     className="msg-avatar" 

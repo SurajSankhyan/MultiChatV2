@@ -100,10 +100,10 @@ export function MultiChatPipeline() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [isVisible, setIsVisible] = useState(true);
-  const [isMobile, setIsMobile] = useState(false);
+  const [viewportWidth, setViewportWidth] = useState(1024);
 
   useEffect(() => {
-    const checkViewport = () => setIsMobile(window.innerWidth < 640);
+    const checkViewport = () => setViewportWidth(window.innerWidth || 1024);
     checkViewport();
     window.addEventListener('resize', checkViewport, { passive: true });
     return () => window.removeEventListener('resize', checkViewport);
@@ -140,7 +140,7 @@ export function MultiChatPipeline() {
     return () => clearInterval(timer);
   }, [isPaused, isVisible]);
 
-  const xSpread = isMobile ? 96 : 164;
+  const xSpread = viewportWidth < 420 ? 38 : viewportWidth < 640 ? 84 : viewportWidth < 768 ? 132 : 164;
 
   return (
     <section ref={sectionRef} className="max-w-5xl mx-auto px-4 sm:px-6 mb-24">
@@ -213,7 +213,7 @@ export function MultiChatPipeline() {
                         </p>
                       </div>
 
-                      <p className="text-[11px] sm:text-xs text-zinc-300/90 leading-relaxed">
+                      <p className="text-[10.5px] min-[420px]:text-[11px] sm:text-xs text-zinc-300/90 leading-snug sm:leading-relaxed">
                         {stage.desc}
                       </p>
                     </div>

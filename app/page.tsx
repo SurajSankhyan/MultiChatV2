@@ -185,7 +185,7 @@ export default function LandingPage() {
               style={{ animationDelay: '0.28s' }}
             >
               <TextDisperse
-                className="font-outfit font-extrabold tracking-tight text-[clamp(1.7rem,6.5vw,4.15rem)] leading-none text-white whitespace-nowrap"
+                className="font-outfit font-extrabold tracking-tight text-[clamp(1.25rem,5.6vw,4.15rem)] leading-none text-white whitespace-nowrap"
                 style={{ textShadow: '0 0 18px rgba(255, 255, 255, 0.28), 0 0 36px rgba(255, 255, 255, 0.12)' }}
               >
                 ALL CHATS · 1 FEED

@@ -933,7 +933,8 @@ export function UnifiedAuth({ initialToggled = false }: UnifiedAuthProps) {
                   placeholder=" "
                   value={signupUsername}
                   onChange={(e) => setSignupUsername(e.target.value)}
-                  className={`${signupUsername ? 'has-value' : ''} pr-14`}
+                  className={`${signupUsername ? 'has-value' : ''}`}
+                  style={{ paddingRight: '112px' }}
                   disabled={signupLoading}
                 />
                 <label>Unique Username</label>

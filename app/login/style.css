@@ -5,15 +5,14 @@
     align-items: center;
     min-height: 100vh;
     min-height: 100svh;
-    height: 100vh;
-    height: 100svh;
     background: #000000;
     padding: 0;
     margin: 0;
     font-family: var(--font-poppins), var(--font-outfit), sans-serif;
     position: relative;
-    overflow: hidden;
-    width: 100vw;
+    overflow-x: hidden;
+    overflow-y: auto;
+    width: 100%;
     color: #ffffff;
 }
 
@@ -31,7 +30,10 @@
 .auth-wrapper {
     position: relative;
     width: 100%;
-    height: 100%;
+    min-height: 100vh;
+    min-height: 100svh;
+    height: 100vh;
+    height: 100svh;
     overflow: hidden;
     background: transparent;
 }
@@ -118,6 +120,7 @@
     justify-content: center;
     align-items: flex-start;
     overflow-y: auto;
+    overflow-x: hidden;
     padding: 24px 16px;
     z-index: 20;
     background: transparent;
@@ -478,13 +481,25 @@
         width: 100%;
         left: 0;
         right: 0;
+        padding: 20px 14px;
     }
 
     .credentials-panel-content {
-        width: 92%;
+        width: 100%;
         max-width: 440px;
-        margin: 0 auto;
-        padding: 36px 24px;
+        margin: auto 0;
+        padding: 32px 24px;
+    }
+}
+
+@media (max-width: 480px) {
+    .auth-wrapper .credentials-panel {
+        padding: 16px 12px;
+    }
+
+    .credentials-panel-content {
+        padding: 26px 18px;
+        border-radius: 18px;
     }
 }
 
@@ -543,6 +558,7 @@
     align-items: center;
     justify-content: space-between;
     position: relative;
+    overflow: hidden;
     user-select: none;
 }
 
@@ -596,6 +612,9 @@
 .auth-page-container .custom-dropdown-trigger .dropdown-value {
     margin-top: 10px;
     display: block;
+    min-width: 0;
+    max-width: 100%;
+    width: 100%;
     font-size: 15px;
     text-align: left;
     white-space: nowrap;

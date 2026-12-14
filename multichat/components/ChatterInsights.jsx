@@ -1147,7 +1147,7 @@ export default function ChatterInsights({
               </div>
             </a>
             
-            <div style={{ display: 'flex', flexDirection: 'column', marginLeft: '12px', flex: 1, minWidth: 0 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
               <h3 className="chatter-modal-title" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', width: '100%' }}>
                 <Tooltip delayDuration={150}>
                   <TooltipTrigger asChild>
@@ -1420,8 +1420,8 @@ export default function ChatterInsights({
                             )}
                           </div>
                           <div className="superchat-right" style={{ flex: 1, minWidth: 0 }}>
-                            <div className="superchat-header-row" style={{ color: authorTextColor, fontSize: '12.5px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
-                              <div className="superchat-user-info" style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                            <div className="superchat-header-row" style={{ color: authorTextColor, fontSize: '12.5px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', width: '100%' }}>
+                              <div className="superchat-user-info" style={{ display: 'flex', gap: '6px', alignItems: 'center', minWidth: 0, flexWrap: 'wrap' }}>
                                 {renderUsernameWithTooltip(log, { fontWeight: 700, color: authorTextColor }, true)}
                                 <span className="superchat-amount" style={{ fontWeight: 700, color: '#000000' }}>{log.eventDetails?.amount}</span>
                                 <button 
@@ -1455,7 +1455,7 @@ export default function ChatterInsights({
                       </div>
                       
                       {(log.text || log.eventDetails?.stickerUrl) && (
-                        <div className="superchat-body" style={{ backgroundColor: bodyBg, color: '#000000', fontSize: '13px', padding: `6px 10px 6px ${showAvatar ? '50px' : '10px'}` }}>
+                        <div className={`superchat-body${showAvatar ? ' superchat-body-with-avatar' : ''}`} style={{ backgroundColor: bodyBg, color: '#000000', fontSize: '13px', padding: `6px 10px 6px ${showAvatar ? '50px' : '10px'}` }}>
                           {log.eventDetails?.stickerUrl && (
                             <img 
                               className="superchat-sticker" 
@@ -1465,7 +1465,7 @@ export default function ChatterInsights({
                             />
                           )}
                           {log.text && (
-                            <div className="superchat-text" style={{ color: '#000000' }}>
+                            <div className="superchat-text" style={{ color: '#000000', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
                               {(log.parts || parseMessageContent(log.text)).map((part, index) => {
                                 if (part.type === 'emote') {
                                   return (

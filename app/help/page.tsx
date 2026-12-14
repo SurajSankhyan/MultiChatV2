@@ -276,7 +276,7 @@ export default function HelpSupportPage() {
         </motion.section>
 
         {/* CATEGORY FILTER PILLS */}
-        <div className="flex items-center justify-start md:justify-center gap-2 overflow-x-auto pb-3 mb-8 no-scrollbar">
+        <div className="flex items-center justify-start lg:justify-center gap-2 overflow-x-auto pb-3 mb-8 no-scrollbar">
           {[
             { id: 'all', label: 'All Guides', icon: null },
             { id: 'setup', label: 'Channel Setup', icon: '/youtube.svg' },
@@ -392,7 +392,7 @@ export default function HelpSupportPage() {
               <Reveal>
                 <section id="setup-guide" className="scroll-mt-28">
                   <div className="guide-card p-5 sm:p-7">
-                    <div className="flex items-center justify-between mb-4">
+                    <div className="flex items-center justify-between gap-2 mb-4">
                       <div className="flex items-center gap-3">
                         <img src="/youtube.svg" className="w-7 h-7 object-contain" alt="Setup" />
                         <div>
@@ -469,7 +469,7 @@ export default function HelpSupportPage() {
               <Reveal delay={0.04}>
                 <section id="chat-actions-guide" className="scroll-mt-28">
                   <div className="guide-card p-5 sm:p-7">
-                    <div className="flex items-center justify-between mb-4">
+                    <div className="flex items-center justify-between gap-2 mb-4">
                       <div className="flex items-center gap-3 min-w-0">
                         <img src="/clapboard.svg" className="w-7 h-7 object-contain shrink-0" alt="Actions" />
                         <div className="min-w-0">
@@ -615,11 +615,11 @@ export default function HelpSupportPage() {
                     </div>
 
                     <div className="p-3.5 rounded-xl bg-black border border-white/[0.12] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs font-mono">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
                         <span className="px-2 py-0.5 rounded bg-white text-black font-bold text-[10px] shrink-0">
                           {selectedRole.label}
                         </span>
-                        <span className="text-zinc-300">{selectedRole.summary}</span>
+                        <span className="text-zinc-300 break-words">{selectedRole.summary}</span>
                       </div>
                     </div>
                   </div>

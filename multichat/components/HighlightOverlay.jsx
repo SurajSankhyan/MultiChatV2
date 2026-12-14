@@ -635,8 +635,13 @@ function YtSuperchatStackCard({ item, config, onExpire }) {
     ? Number(config.ytSuperchatRadius)
     : (data?.ytSuperchatRadius !== undefined ? Number(data.ytSuperchatRadius) : 12);
 
-  const targetFullWidth = Math.round(Math.min(ytWidth, viewportWidth * 0.88));
-  const maxAllowedPillWidth = Math.round(Math.min(370, viewportWidth * 0.86));
+  const leftOffsetPx = viewportWidth < 640
+    ? Math.min(parseFloat(String(config.left || '80')) || 80, 16)
+    : Math.max(0, parseFloat(String(config.left || '80')) || 0);
+  const activeScale = Math.max(0.25, Number(config.scale || 1));
+  const availableCssWidth = Math.max(200, (viewportWidth - leftOffsetPx - 16) / activeScale);
+  const targetFullWidth = Math.round(Math.min(ytWidth, availableCssWidth));
+  const maxAllowedPillWidth = Math.round(Math.min(370, availableCssWidth * 0.96));
   const targetPillWidth = Math.max(150, Math.min(measuredPillWidth, maxAllowedPillWidth));
 
   useLayoutEffect(() => {

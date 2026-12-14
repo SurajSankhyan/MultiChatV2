@@ -52,12 +52,12 @@ export function PortalModal({
   return createPortal(
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 flex items-center justify-center p-4" style={{ zIndex }}>
+        <div className="fixed inset-0 overflow-y-auto overscroll-contain flex items-center justify-center p-3 sm:p-4" style={{ zIndex }}>
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="absolute inset-0 bg-black/85 backdrop-blur-md"
+            className="fixed inset-0 bg-black/85 backdrop-blur-md"
             onClick={onClose}
           />
           <motion.div
@@ -65,7 +65,7 @@ export function PortalModal({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 12 }}
             transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-            className={`relative w-full pointer-events-auto shadow-2xl ${className}`}
+            className={`relative my-auto w-full pointer-events-auto shadow-2xl ${className}`}
             onClick={(e) => e.stopPropagation()}
           >
             {children}

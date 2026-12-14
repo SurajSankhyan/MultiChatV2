@@ -153,18 +153,18 @@ export function Header() {
 					'bg-black/80 border-white/[0.12] backdrop-blur-md shadow-lg': scrolled,
 				})}
 			>
-				<nav className="mx-auto flex h-14 w-full max-w-none items-center justify-between px-6 md:px-12">
+				<nav className="mx-auto flex h-14 w-full max-w-none items-center justify-between px-4 md:px-6 lg:px-12">
 					{/* Left: Logo */}
-					<div className="flex items-center">
+					<div className="flex items-center shrink-0">
 						<a href="/" className="flex items-center hover:bg-accent rounded-md p-2 transition-colors">
 							<WordmarkIcon className="h-4 text-white" />
 						</a>
 					</div>
 
 					{/* Right: Actions (Contains nav links and action buttons) */}
-					<div className="hidden items-center gap-3 md:flex">
+					<div className="hidden items-center gap-2 lg:gap-3 md:flex">
 						{/* Features, Pricing, About Links */}
-						<div className="flex items-center gap-6 mr-3">
+						<div className="flex items-center gap-3 lg:gap-6 mr-1 lg:mr-3">
 							{links.map((link) => (
 								<a 
 									key={link.label} 
@@ -190,7 +190,7 @@ export function Header() {
 							href="/" 
 							className={cn(
 								buttonVariants({ variant: 'outline' }), 
-								"border-white/10 bg-white/5 text-slate-300 hover:text-white hover:bg-white/10 hover:border-white/20 rounded-lg text-sm font-semibold px-4 h-9 flex items-center justify-center"
+								"hidden lg:flex border-white/10 bg-white/5 text-slate-300 hover:text-white hover:bg-white/10 hover:border-white/20 rounded-lg text-sm font-semibold px-4 h-9 items-center justify-center"
 							)}
 						>
 							Classic View
@@ -322,14 +322,14 @@ export function Header() {
 			{setupOpen && createPortal(
 				<div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in duration-200">
 					<div className="absolute inset-0" onClick={() => setSetupOpen(false)}></div>
-					<div className="relative w-full max-w-2xl bg-[#0d0d0d] border border-white/[0.12] rounded-3xl p-8 md:p-10 shadow-[0_24px_60px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.08)] text-white flex flex-col gap-6 animate-in zoom-in-95 duration-200">
+					<div className="relative w-full max-w-2xl bg-[#0d0d0d] border border-white/[0.12] rounded-3xl p-6 sm:p-8 md:p-10 shadow-[0_24px_60px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.08)] text-white flex flex-col gap-6 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200">
 						<button onClick={() => setSetupOpen(false)} className="absolute top-4 right-4 w-8 h-8 rounded-full border border-white/10 bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition-all active:scale-90">
 							<svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
 								<path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12"></path>
 							</svg>
 						</button>
 
-						<div className="flex items-center gap-3">
+						<div className="flex flex-wrap items-center gap-3 pr-8">
 							<span className="px-3 py-1 text-xs font-bold uppercase tracking-wider bg-white/10 text-white border border-white/15 rounded-full">Setup Guide</span>
 							<h2 className="text-2xl font-extrabold font-outfit tracking-tight">Add Clip commands to your Stream</h2>
 						</div>
@@ -351,7 +351,7 @@ export function Header() {
 			{authOpen && createPortal(
 				<div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in duration-200">
 					<div className="absolute inset-0" onClick={() => setAuthOpen(false)}></div>
-					<div className="relative w-full max-w-md bg-[#0d0d0d] border border-white/[0.12] rounded-3xl p-8 md:p-10 shadow-[0_24px_60px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.08)] text-white flex flex-col gap-6 animate-in zoom-in-95 duration-200">
+					<div className="relative w-full max-w-md bg-[#0d0d0d] border border-white/[0.12] rounded-3xl p-6 sm:p-8 md:p-10 shadow-[0_24px_60px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.08)] text-white flex flex-col gap-6 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200">
 						<button onClick={() => setAuthOpen(false)} className="absolute top-4 right-4 w-8 h-8 rounded-full border border-white/10 bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition-all active:scale-90">
 							<svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
 								<path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12"></path>

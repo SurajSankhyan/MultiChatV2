@@ -42,7 +42,7 @@ export default function PricingPage() {
         </motion.div>
 
         {/* 3 Plan Cards */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-7 items-stretch mb-20">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7 items-stretch mb-20">
           {/* 1. Free Starter */}
           <Reveal immediate delay={0.08} className="h-full">
             <BorderGlowCard className="p-7 flex flex-col justify-between h-full">
@@ -137,7 +137,7 @@ export default function PricingPage() {
           </Reveal>
 
           {/* 3. Studio / Team Setup */}
-          <Reveal immediate delay={0.24} className="h-full">
+          <Reveal immediate delay={0.24} className="h-full md:col-span-2 lg:col-span-1">
             <BorderGlowCard className="p-7 flex flex-col justify-between h-full">
               <div>
                 <div className="flex items-center justify-between mb-4">
@@ -184,11 +184,12 @@ export default function PricingPage() {
 
         {/* Comparison Table */}
         <Reveal className="mb-12">
-          <BorderGlowCard className="p-6 sm:p-8 overflow-x-auto">
+          <BorderGlowCard className="p-5 sm:p-8">
             <h2 className="text-xl sm:text-2xl font-extrabold font-outfit text-white mb-6">
               Capability Comparison
             </h2>
-            <table className="w-full text-left border-collapse min-w-[560px]">
+            <div className="overflow-x-auto -mx-1 px-1">
+              <table className="w-full text-left border-collapse min-w-[540px]">
               <thead>
                 <tr className="border-b border-white/10 text-xs font-mono uppercase tracking-wider text-zinc-400">
                   <th className="py-3 pr-4">Capability</th>
@@ -226,6 +227,7 @@ export default function PricingPage() {
                 ))}
               </tbody>
             </table>
+            </div>
           </BorderGlowCard>
         </Reveal>
       </main>

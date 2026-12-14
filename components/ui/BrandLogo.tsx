@@ -30,7 +30,7 @@ export function BrandLogo({ compact = false, className = '' }: BrandLogoProps) {
     <img
       src="/brand-logo.svg"
       alt="MultiChat"
-      className={`brand-logo-img h-[46px] sm:h-[52px] w-auto max-w-[240px] object-contain select-none ${className}`}
+      className={`brand-logo-img h-[36px] min-[400px]:h-[44px] sm:h-[52px] w-auto max-w-[160px] min-[400px]:max-w-[210px] sm:max-w-[240px] object-contain select-none ${className}`}
     />
   );
 }

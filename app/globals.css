@@ -463,9 +463,31 @@ input:-webkit-autofill:active {
   margin-top: 3px;
 }
 
-@media (max-width: 767px) {
+@media (min-width: 768px) and (max-width: 960px) {
+  .header-container {
+    padding: 0 14px;
+    gap: 6px;
+  }
+  .header-nav-link {
+    font-size: 13px;
+    padding: 6px 8px;
+  }
   .header-actions {
     gap: 8px;
+  }
+  .profile-card:hover .profile-card-outer,
+  .profile-card.popover-open .profile-card-outer {
+    width: 175px;
+  }
+}
+
+@media (max-width: 767px) {
+  .header-container {
+    padding: 0 12px;
+    gap: 6px;
+  }
+  .header-actions {
+    gap: 6px;
   }
   .mobile-nav-toggle {
     display: inline-flex !important;
@@ -475,10 +497,69 @@ input:-webkit-autofill:active {
     display: none !important;
   }
   .btn-nav-signin {
-    padding: 6px 13px;
-    font-size: 13px;
-    height: 38px;
+    padding: 6px 12px;
+    font-size: 12.5px;
+    height: 36px;
     border-radius: 11px;
+  }
+  .updates-bell-btn {
+    width: 34px;
+    height: 34px;
+  }
+  .profile-card,
+  .profile-card-outer,
+  .profile-card:hover .profile-card-outer,
+  .profile-card.popover-open .profile-card-outer {
+    width: 38px !important;
+    height: 38px !important;
+    transition: none !important;
+    transform: none !important;
+    border-color: rgba(255, 255, 255, 0.14) !important;
+  }
+  .profile-avatar-wrapper,
+  .profile-card:hover .profile-avatar-wrapper,
+  .profile-card.popover-open .profile-avatar-wrapper {
+    width: 36px !important;
+    height: 36px !important;
+    margin: 0 !important;
+    transition: none !important;
+    transform: none !important;
+  }
+  .profile-avatar-img,
+  .profile-card:hover .profile-avatar-img,
+  .profile-card.popover-open .profile-avatar-img {
+    border: 0px solid transparent !important;
+    transition: none !important;
+    transform: none !important;
+  }
+  .profile-text-content {
+    display: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+@media (max-width: 380px) {
+  .header-container {
+    padding: 0 10px;
+    gap: 4px;
+  }
+  .header-actions {
+    gap: 4px;
+  }
+  .mobile-nav-toggle {
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+  }
+  .updates-bell-btn {
+    width: 30px;
+    height: 30px;
+  }
+  .btn-nav-signin {
+    padding: 5px 10px;
+    font-size: 12px;
+    height: 34px;
   }
 }
 
@@ -1204,6 +1285,7 @@ input:-webkit-autofill:active {
   transform: translateX(-50%);
   z-index: 130;
   width: 244px;
+  max-width: calc(100vw - 24px);
   padding: 14px;
   border-radius: 16px;
   background: #0d0d0d !important;
@@ -1617,11 +1699,31 @@ html.no-gpu .main-header {
   cursor: pointer;
 }
 
-@media (max-width: 639px) {
+@media (max-width: 767px) {
+  .pipeline-wrap-card {
+    height: 300px;
+  }
   .pipeline-stack-card {
     width: 204px;
     margin-left: -102px;
     height: 278px;
+  }
+  .pipeline-stack-content {
+    padding: 18px 14px 14px;
+  }
+}
+
+@media (max-width: 419px) {
+  .pipeline-wrap-card {
+    height: 332px;
+  }
+  .pipeline-stack-card {
+    width: 158px;
+    margin-left: -79px;
+    height: 294px;
+  }
+  .pipeline-stack-content {
+    padding: 14px 10px 12px;
   }
 }
 
@@ -1923,12 +2025,15 @@ html.no-gpu .main-header {
   }
 }
 
-/* FAQ Category Pills */
 .faq-pill {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 7px 14px;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 12px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   border-radius: 11px;
   font-size: 12px;
   font-weight: 600;
@@ -1937,6 +2042,15 @@ html.no-gpu .main-header {
   border: 1px solid rgba(255, 255, 255, 0.12);
   transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
   cursor: pointer;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 .faq-pill:hover {
@@ -2019,6 +2133,12 @@ html.no-gpu .ambient-glow {
   background: #0d0d0d;
   border: 1px dashed rgba(255, 255, 255, 0.14);
   border-radius: 16px;
+}
+
+@media (max-width: 639px) {
+  .empty-state {
+    padding: 28px 16px;
+  }
 }
 
 /* Help Center Guide Cards & Navigation */

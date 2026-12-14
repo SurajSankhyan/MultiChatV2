@@ -201,7 +201,7 @@ export default function FaqsPage() {
           </div>
 
           {/* Category Filter Pills with Icons & Pill Counts */}
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center sm:justify-center gap-2 sm:gap-2.5 max-w-xl sm:max-w-[740px] mx-auto mb-6 px-1">
+          <div className="grid grid-cols-1 min-[360px]:grid-cols-2 sm:flex sm:flex-wrap sm:items-center sm:justify-center gap-2 sm:gap-2.5 max-w-xl sm:max-w-[740px] mx-auto mb-6 px-1">
             {CATEGORIES.map((cat) => (
               <button
                 key={cat.id}
@@ -323,8 +323,8 @@ export default function FaqsPage() {
                             )}
 
                             {item.codeSnippet && (
-                              <div className="bg-black border border-white/[0.12] rounded-xl px-3.5 py-2.5 font-mono text-xs text-zinc-200 flex items-center justify-between gap-3">
-                                <code className="truncate">{item.codeSnippet}</code>
+                              <div className="bg-black border border-white/[0.12] rounded-xl px-3.5 py-2.5 font-mono text-xs text-zinc-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+                                <code className="break-all whitespace-normal">{item.codeSnippet}</code>
                                 <button
                                   type="button"
                                   onClick={() => handleCopySnippet(item.id, item.codeSnippet!)}

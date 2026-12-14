@@ -416,6 +416,12 @@ export default function SettingsDrawer({
   const [showRollingUrl, setShowRollingUrl] = useState(false);
   const [youtubeConnected, setYoutubeConnected] = useState(false);
   const [isPairingModalOpen, setIsPairingModalOpen] = useState(false);
+  const [channelToDelete, setChannelToDelete] = useState(null);
+  const lastChannelToDeleteRef = useRef(null);
+  if (channelToDelete) {
+    lastChannelToDeleteRef.current = channelToDelete;
+  }
+  const deletingChannel = channelToDelete || lastChannelToDeleteRef.current;
   const [innertubeConnected, setInnertubeConnected] = useState(false);
   const [deviceAuthInfo, setDeviceAuthInfo] = useState(null);
   const [innertubeCookie, setInnertubeCookie] = useState('');
@@ -641,7 +647,7 @@ export default function SettingsDrawer({
 
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && !isPairingModalOpen && !isKickDisconnectModalOpen) {
+      if (e.key === 'Escape' && !isPairingModalOpen && !isKickDisconnectModalOpen && !channelToDelete) {
         handleClose();
       }
     };
@@ -649,7 +655,7 @@ export default function SettingsDrawer({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [handleClose, isPairingModalOpen, isKickDisconnectModalOpen]);
+  }, [handleClose, isPairingModalOpen, isKickDisconnectModalOpen, channelToDelete]);
 
   // Local state for channel form
   const [platform, setPlatform] = useState('youtube');
@@ -1058,8 +1064,7 @@ export default function SettingsDrawer({
             borderRadius: '6px',
             padding: '12px',
             border: '1px solid rgba(255,255,255,0.05)',
-            maxHeight: '120px',
-            overflow: 'hidden'
+            minHeight: '64px'
           }}
         >
           <div className={`feed-messages style-${settings.chatStyle || 'default'}`}>
@@ -2296,7 +2301,13 @@ export default function SettingsDrawer({
                             <span className="slider"></span>
                           </label>
                           
-                          <button className="delete-btn" onClick={() => removeChannel(ch.id)} style={{ padding: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'transparent', border: 'none', borderRadius: 0, cursor: 'pointer', transition: 'transform 0.16s ease, opacity 0.16s ease' }}>
+                          <button
+                            type="button"
+                            className="delete-btn"
+                            onClick={() => setChannelToDelete(ch)}
+                            title={`Remove ${ch.displayName || ch.name}`}
+                            style={{ padding: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'transparent', border: 'none', borderRadius: 0, cursor: 'pointer', transition: 'transform 0.16s ease, opacity 0.16s ease' }}
+                          >
                             <TrashV1Icon size={21} />
                           </button>
                         </div>
@@ -3725,6 +3736,62 @@ export default function SettingsDrawer({
                   className="flex-1 py-2.5 px-4 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-bold text-white transition-all cursor-pointer"
                 >
                   Disconnect
+                </button>
+              </div>
+            </div>
+          </div>
+        </PortalModal>
+
+        {/* Remove Connected Channel Confirmation Modal */}
+        <PortalModal
+          isOpen={Boolean(channelToDelete)}
+          onClose={() => setChannelToDelete(null)}
+          zIndex={10000}
+          className="max-w-md"
+        >
+          <div className="bg-[#0d0d0d] border border-white/[0.12] rounded-2xl p-6 shadow-[0_24px_60px_rgba(0,0,0,0.98),inset_0_1px_0_rgba(255,255,255,0.08)] relative">
+            <button
+              type="button"
+              onClick={() => setChannelToDelete(null)}
+              className="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <div className="flex flex-col items-center text-center">
+              <img src="/warning.svg" alt="Confirm Removal" className="w-12 h-12 mb-4 object-contain" />
+              <h3 className="text-lg font-bold font-outfit text-white mb-2">
+                Remove Connected Channel?
+              </h3>
+              <p className="text-xs text-zinc-400 leading-relaxed mb-6">
+                Remove{' '}
+                <span className="text-white font-semibold">
+                  {deletingChannel?.displayName || deletingChannel?.name || 'this channel'}
+                </span>
+                {deletingChannel?.platform ? (
+                  <> (<span className="capitalize">{deletingChannel.platform}</span>)</>
+                ) : null}
+                {' '}from Connected Channels? You can reconnect it again anytime.
+              </p>
+              <div className="flex items-center gap-3 w-full">
+                <button
+                  type="button"
+                  onClick={() => setChannelToDelete(null)}
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-black border border-white/[0.12] hover:border-white/[0.25] text-xs font-semibold text-zinc-300 hover:text-white transition-all cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (channelToDelete?.id) {
+                      removeChannel(channelToDelete.id);
+                    }
+                    setChannelToDelete(null);
+                  }}
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-bold text-white transition-all cursor-pointer"
+                >
+                  Remove
                 </button>
               </div>
             </div>

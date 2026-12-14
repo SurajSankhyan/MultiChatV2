@@ -256,7 +256,7 @@ export function DualShowcaseSection() {
         onClose={() => setVideoOpen(false)}
         className="max-w-3xl"
       >
-        <div className="relative w-full bg-[#0d0d0d] border border-white/[0.12] rounded-3xl overflow-hidden shadow-[0_24px_60px_rgba(0,0,0,0.98),inset_0_1px_0_rgba(255,255,255,0.08)] p-6 sm:p-8 text-white">
+        <div className="relative w-full bg-[#0d0d0d] border border-white/[0.12] rounded-3xl overflow-y-auto max-h-[90vh] shadow-[0_24px_60px_rgba(0,0,0,0.98),inset_0_1px_0_rgba(255,255,255,0.08)] p-5 sm:p-8 text-white">
           <button
             type="button"
             onClick={() => setVideoOpen(false)}

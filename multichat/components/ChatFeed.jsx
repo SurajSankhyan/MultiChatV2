@@ -7,12 +7,16 @@ import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from './ui/i
 import { getLiveTwitchBadgeUrl } from '../utils/twitchChat';
 import { calculateYoutubeTop3Ranks } from '../utils/youtubeChat';
 import { requestKickAvatar } from '../utils/kickAvatarResolver';
+import { convertDonationToTargetCurrency } from '../utils/currency';
 import CustomTipModal from './CustomTipModal';
 import AvatarModal from './AvatarModal';
 import { ttsManager } from '../utils/ttsEngine';
 import {
   OverlayIcon,
   CashIcon,
+  EarningIcon,
+  MembershipIcon,
+  NotesIcon,
   UserIcon,
   RedirectIcon,
   TimeIcon,
@@ -23,6 +27,8 @@ import {
   SpeakerIcon,
   YoutubeJewelIcon
 } from './CustomIcons';
+
+const EVENTS_PER_PAGE = 100;
 
 const appStartTime = Date.now();
 export const GLOBAL_AVATAR_CACHE = new Map();
@@ -285,7 +291,7 @@ const ChatMessageRow = React.memo(({
           display: 'flex',
           alignItems: 'center',
           gap: '10px',
-          padding: '8px 14px',
+          padding: '8px 12px',
           margin: '4px 0',
           backgroundColor: isKickGift ? 'rgba(83, 252, 24, 0.08)' : 'rgba(255, 116, 200, 0.08)',
           border: isKickGift ? '1px solid rgba(83, 252, 24, 0.32)' : '1px solid rgba(255, 116, 200, 0.28)',
@@ -300,7 +306,7 @@ const ChatMessageRow = React.memo(({
             className="msg-avatar" 
             src={avatarUrl} 
             alt={msg.displayName} 
-            style={{ width: '32px', height: '32px', borderRadius: '50%', cursor: 'pointer', flexShrink: 0 }}
+            style={{ width: '30px', height: '30px', borderRadius: '50%', cursor: 'pointer', flexShrink: 0 }}
             onClick={(e) => onAvatarClick && onAvatarClick(e, msg, avatarUrl)}
             onError={(e) => {
               e.target.src = getDefaultAvatar(msg.platform, msg.username, msg.userId);
@@ -310,45 +316,47 @@ const ChatMessageRow = React.memo(({
           `avatar-${msg.id}`
         )}
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, flexWrap: 'wrap', minWidth: 0 }}>
-          {renderUsernameWithTooltip(msg, '', { fontWeight: 700, color: isKickGift ? '#53fc18' : '#f472b6' })}
-          
-          {msg.badges && msg.badges.map(badge => {
-            const badgeImageUrl = msg.badgeImages && msg.badgeImages[badge];
-            if (badgeImageUrl) {
-              return (
-                <img 
-                  key={badge} 
-                  className="msg-badge-icon" 
-                  src={badgeImageUrl} 
-                  alt={badge} 
-                  title={badge} 
-                  style={{ width: '16px', height: '16px', display: 'inline-block', verticalAlign: 'middle', margin: 0 }}
-                />
-              );
-            }
-            return null;
-          })}
+        <div className="gift-event-content" style={{ flex: 1, minWidth: 0, lineHeight: 1.45, wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
+          <span className="gift-sender-inline" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', marginRight: '6px', verticalAlign: 'baseline' }}>
+            {renderUsernameWithTooltip(msg, '', { fontWeight: 700, color: isKickGift ? '#53fc18' : '#f472b6' })}
+            {msg.badges && msg.badges.map(badge => {
+              const badgeImageUrl = msg.badgeImages && msg.badgeImages[badge];
+              if (badgeImageUrl) {
+                return (
+                  <img 
+                    key={badge} 
+                    className="msg-badge-icon" 
+                    src={badgeImageUrl} 
+                    alt={badge} 
+                    title={badge} 
+                    style={{ width: '16px', height: '16px', display: 'inline-block', verticalAlign: 'middle', margin: 0 }}
+                  />
+                );
+              }
+              return null;
+            })}
+          </span>
 
-          <span style={{ color: '#ffffff', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-            <span>{(() => {
+          <span style={{ color: '#ffffff', fontWeight: 600 }}>
+            {(() => {
               let txt = msg.text || `sent ${giftName}`;
               if (jewelsAmount && !/jewels?/i.test(txt)) {
                 txt = `${txt.trim()} for ${jewelsAmount} Jewels`;
               }
               return txt;
-            })()}</span>
-            {giftImg && (
-              <img 
-                src={giftImg} 
-                alt={giftName} 
-                style={{ width: '28px', height: '28px', objectFit: 'contain', verticalAlign: 'middle' }} 
-              />
-            )}
+            })()}
           </span>
 
+          {giftImg && (
+            <img 
+              src={giftImg} 
+              alt={giftName} 
+              style={{ width: '1.5em', height: '1.5em', objectFit: 'contain', verticalAlign: '-0.32em', display: 'inline-block', marginLeft: '6px' }} 
+            />
+          )}
+
           {jewelsAmount && !/jewels?/i.test(msg.text || '') && (
-            <span className="youtube-jewels-badge" title={`${jewelsAmount} Jewels`} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <span className="youtube-jewels-badge" title={`${jewelsAmount} Jewels`} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', marginLeft: '6px', verticalAlign: 'middle' }}>
               <YoutubeJewelIcon className="jewel-icon-svg" size={14} />
               <span>{jewelsAmount}</span>
             </span>
@@ -368,7 +376,9 @@ const ChatMessageRow = React.memo(({
                 border: '1px solid rgba(83, 252, 24, 0.45)',
                 color: '#53fc18',
                 fontSize: '12px',
-                fontWeight: 700
+                fontWeight: 700,
+                marginLeft: '6px',
+                verticalAlign: 'middle'
               }}
             >
               <span>{kicksAmount} KICKs</span>
@@ -1430,6 +1440,14 @@ export default function ChatFeed({
   heldSuper
 }) {
   const feedRef = useRef(null);
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const topPaginationRef = useRef(null);
+  const bottomPaginationRef = useRef(null);
+  const [eventsPage, setEventsPage] = useState(0);
+  const [selectedEventFilter, setSelectedEventFilter] = useState(null);
+  const [jumpPopover, setJumpPopover] = useState(null);
+  const jumpPopoverCloseTimerRef = useRef(null);
 
   // Continuously populate global avatar & display name cache for creator and active channels
   useEffect(() => {
@@ -1805,6 +1823,7 @@ export default function ChatFeed({
 
   // Monitor scroll to handle locking + reverse infinite scroll
   const handleScroll = () => {
+    if (activeTabRef.current === 'events') return;
     const feed = feedRef.current;
     if (!feed) return;
 
@@ -1868,8 +1887,9 @@ export default function ChatFeed({
     isProgrammaticScrollRef.current = false;
   };
 
-  // Scroll to bottom helper
+  // Scroll to bottom helper (not used on Events tab since Events is newest-first & paginated from top)
   const scrollToBottom = () => {
+    if (activeTabRef.current === 'events') return;
     const feed = feedRef.current;
     if (feed) {
       if (programmaticScrollTimeoutRef.current) {
@@ -1890,6 +1910,7 @@ export default function ChatFeed({
   // Scroll to bottom when new messages arrive (tracks last message ID too in case buffer is at cap)
   const lastMsgId = messages.length > 0 ? String(messages[messages.length - 1]?.id || '') : '';
   useEffect(() => {
+    if (activeTab === 'events') return;
     // Use the ref to get the current lock state (avoids stale closure bug)
     if (isLockedRef.current) {
       scrollToBottom();
@@ -1908,7 +1929,7 @@ export default function ChatFeed({
         }
       }
     }
-  }, [totalMessagesCount, lastMsgId]);
+  }, [totalMessagesCount, lastMsgId, activeTab]);
 
   // Fires when: (a) length changes — new message arrived at bottom
   //             (b) first visible message changes — window slid to a different batch
@@ -1924,8 +1945,21 @@ export default function ChatFeed({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages.length, firstMsgId]);
 
-  // Scroll to bottom and re-engage live mode when switching tabs
+  // Reset scroll mode when switching tabs
   useEffect(() => {
+    if (activeTab === 'events') {
+      setEventsPage(0);
+      setSelectedEventFilter(null);
+      setJumpPopover(null);
+      setIsLockedSync(true);
+      setUnreadCount(0);
+      if (feedRef.current) {
+        feedRef.current.scrollTop = 0;
+      }
+      return;
+    }
+    setSelectedEventFilter(null);
+    setJumpPopover(null);
     setIsLockedSync(true);
     setUnreadCount(0);
     scrollToBottom();
@@ -1956,22 +1990,26 @@ export default function ChatFeed({
   // Filter messages based on active channels, blocked and banned users checking all candidate user keys
   const visibleMessages = useMemo(() => {
     const enabledChannels = (activeChannels || []).filter(ch => ch.enabled);
-    if (enabledChannels.length === 0) return [];
+    const hasEnabledChannels = enabledChannels.length > 0;
 
-    const enabledSet = new Set(
-      enabledChannels.flatMap(ch => [
-        `${ch.platform}:${String(ch.name || '').toLowerCase().replace(/^@+/, '').trim()}`,
-        `${ch.platform}:${String(ch.displayName || '').toLowerCase().replace(/^@+/, '').trim()}`,
-        ch.channelHandle ? `${ch.platform}:${String(ch.channelHandle).toLowerCase().replace(/^@+/, '').trim()}` : null,
-        ch.videoId ? `${ch.platform}:${String(ch.videoId).toLowerCase().trim()}` : null,
-        ch.id ? `${ch.platform}:${String(ch.id).toLowerCase().trim()}` : null
-      ]).filter(Boolean)
-    );
+    const enabledSet = hasEnabledChannels
+      ? new Set(
+          enabledChannels.flatMap(ch => [
+            `${ch.platform}:${String(ch.name || '').toLowerCase().replace(/^@+/, '').trim()}`,
+            `${ch.platform}:${String(ch.displayName || '').toLowerCase().replace(/^@+/, '').trim()}`,
+            ch.channelHandle ? `${ch.platform}:${String(ch.channelHandle).toLowerCase().replace(/^@+/, '').trim()}` : null,
+            ch.videoId ? `${ch.platform}:${String(ch.videoId).toLowerCase().trim()}` : null,
+            ch.id ? `${ch.platform}:${String(ch.id).toLowerCase().trim()}` : null
+          ]).filter(Boolean)
+        )
+      : new Set();
     const enabledPlatforms = new Set(enabledChannels.map(ch => ch.platform));
 
     return messages.filter(msg => {
-      // Filter out messages from removed or disabled channels
-      if (!msg.isSystemEvent) {
+      // Filter out regular chat messages from removed/disabled channels, while always preserving Events
+      const isEvtMsg = Boolean(msg.isSystemEvent || msg.eventType === 'gift' || msg.isGift || msg.giftDetails);
+      if (!isEvtMsg) {
+        if (!hasEnabledChannels) return false;
         if (!enabledPlatforms.has(msg.platform)) return false;
 
         const cleanChan = String(msg.channel || '').toLowerCase().replace(/^@+/, '').trim();
@@ -2081,6 +2119,369 @@ export default function ChatFeed({
     // Fallback for old tabs without platform prefix
     return cleanChannel === cleanTab;
   }), [visibleMessages, activeTab, settings.hideBotMessages, user, activeChannels]);
+
+  const currencySymbol = settings?.superchatCurrency || '₹';
+
+  const eventsSummary = useMemo(() => {
+    if (activeTab !== 'events') return null;
+    let superchatTotal = 0;
+    let superchatCount = 0;
+    let membershipCount = 0;
+    let jewelsTotal = 0;
+    let jewelsCount = 0;
+    let kickGiftsTotal = 0;
+    let kickGiftsCount = 0;
+
+    tabFilteredMessages.forEach((msg) => {
+      if (msg.eventType === 'donation') {
+        const amt = convertDonationToTargetCurrency(msg.eventDetails?.amount, currencySymbol);
+        superchatTotal += amt;
+        superchatCount += 1;
+      } else if (msg.eventType === 'subscription' || msg.eventType === 'membership') {
+        const gifts = Number(msg.eventDetails?.giftCount) || 1;
+        membershipCount += gifts;
+      } else if (msg.isGift || msg.eventType === 'gift' || msg.giftDetails) {
+        const rawJewels = msg.giftDetails?.jewels ?? msg.eventDetails?.jewels ?? null;
+        const rawKicks = msg.giftDetails?.kicks ?? msg.eventDetails?.kicks ?? null;
+        if (rawJewels !== null && rawJewels !== undefined && rawJewels !== '') {
+          const parsedJewels = parseInt(String(rawJewels).replace(/[^\d]/g, ''), 10);
+          if (!isNaN(parsedJewels) && parsedJewels > 0) {
+            jewelsTotal += parsedJewels;
+            jewelsCount += 1;
+          }
+        } else if (rawKicks !== null && rawKicks !== undefined && rawKicks !== '') {
+          const parsedKicks = parseInt(String(rawKicks).replace(/[^\d]/g, ''), 10);
+          if (!isNaN(parsedKicks) && parsedKicks > 0) {
+            kickGiftsTotal += parsedKicks;
+            kickGiftsCount += 1;
+          }
+        }
+      }
+    });
+
+    return {
+      totalEvents: tabFilteredMessages.length,
+      superchatTotal,
+      superchatCount,
+      membershipCount,
+      jewelsTotal,
+      jewelsCount,
+      kickGiftsTotal,
+      kickGiftsCount
+    };
+  }, [activeTab, tabFilteredMessages, currencySymbol]);
+
+  const formatSummaryAmount = (val) => {
+    const num = Math.round((val || 0) * 100) / 100;
+    const formatted = num.toLocaleString('en-US', {
+      minimumFractionDigits: num % 1 !== 0 ? 2 : 0,
+      maximumFractionDigits: 2
+    });
+    return `${currencySymbol}${formatted}`;
+  };
+
+  const orderedEvents = useMemo(() => {
+    if (activeTab !== 'events') return [];
+    const sorted = [...tabFilteredMessages].sort((a, b) => (b.rawTimestamp || 0) - (a.rawTimestamp || 0));
+    if (!selectedEventFilter) return sorted;
+
+    return sorted.filter((msg) => {
+      if (selectedEventFilter === 'superchat') {
+        return msg.eventType === 'donation';
+      }
+      if (selectedEventFilter === 'membership') {
+        return msg.eventType === 'subscription' || msg.eventType === 'membership';
+      }
+      if (selectedEventFilter === 'jewels') {
+        if (!(msg.isGift || msg.eventType === 'gift' || msg.giftDetails)) return false;
+        const rawJewels = msg.giftDetails?.jewels ?? msg.eventDetails?.jewels ?? null;
+        const parsed = rawJewels !== null && rawJewels !== undefined && rawJewels !== ''
+          ? parseInt(String(rawJewels).replace(/[^\d]/g, ''), 10)
+          : 0;
+        return !isNaN(parsed) && parsed > 0;
+      }
+      if (selectedEventFilter === 'kick_gifts') {
+        if (!(msg.isGift || msg.eventType === 'gift' || msg.giftDetails)) return false;
+        const rawKicks = msg.giftDetails?.kicks ?? msg.eventDetails?.kicks ?? null;
+        const parsed = rawKicks !== null && rawKicks !== undefined && rawKicks !== ''
+          ? parseInt(String(rawKicks).replace(/[^\d]/g, ''), 10)
+          : 0;
+        return !isNaN(parsed) && parsed > 0;
+      }
+      return true;
+    });
+  }, [activeTab, tabFilteredMessages, selectedEventFilter]);
+
+  const totalEventPages = activeTab === 'events' ? Math.max(1, Math.ceil(orderedEvents.length / EVENTS_PER_PAGE)) : 1;
+  const safeEventsPage = activeTab === 'events' ? Math.min(eventsPage, totalEventPages - 1) : 0;
+
+  useEffect(() => {
+    if (activeTab === 'events' && eventsPage !== safeEventsPage) {
+      setEventsPage(safeEventsPage);
+    }
+  }, [activeTab, eventsPage, safeEventsPage]);
+
+  const closeJumpPopover = useCallback((immediate = false) => {
+    if (jumpPopoverCloseTimerRef.current) {
+      clearTimeout(jumpPopoverCloseTimerRef.current);
+      jumpPopoverCloseTimerRef.current = null;
+    }
+    if (immediate) {
+      setJumpPopover(null);
+      return;
+    }
+    setJumpPopover((prev) => (prev && !prev.closing ? { ...prev, closing: true } : prev));
+    jumpPopoverCloseTimerRef.current = setTimeout(() => {
+      setJumpPopover(null);
+      jumpPopoverCloseTimerRef.current = null;
+    }, 180);
+  }, []);
+
+  useEffect(() => {
+    if (!jumpPopover) return;
+    const handleOutsideClick = (e) => {
+      if (e.target.closest('.page-jump-popover') || e.target.closest('.page-dots')) return;
+      closeJumpPopover(false);
+    };
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeJumpPopover(false);
+      }
+    };
+    window.addEventListener('pointerdown', handleOutsideClick, true);
+    window.addEventListener('keydown', handleEsc, true);
+    return () => {
+      window.removeEventListener('pointerdown', handleOutsideClick, true);
+      window.removeEventListener('keydown', handleEsc, true);
+    };
+  }, [jumpPopover, closeJumpPopover]);
+
+  useEffect(() => () => {
+    if (jumpPopoverCloseTimerRef.current) {
+      clearTimeout(jumpPopoverCloseTimerRef.current);
+    }
+  }, []);
+
+  const handleEventsPageChange = (nextPage, source = 'top') => {
+    const clamped = Math.max(0, Math.min(totalEventPages - 1, nextPage));
+    setEventsPage(clamped);
+    closeJumpPopover(true);
+    requestAnimationFrame(() => {
+      if (topPaginationRef.current) {
+        topPaginationRef.current.scrollIntoView({
+          behavior: source === 'bottom' ? 'smooth' : 'auto',
+          block: 'start'
+        });
+      } else if (feedRef.current) {
+        feedRef.current.scrollTop = 0;
+      }
+    });
+  };
+
+  const handleToggleJumpPopover = (e, side, dotsId) => {
+    e.stopPropagation();
+    const dotsBtn = e.currentTarget;
+    if (jumpPopover && jumpPopover.side === side && jumpPopover.dotsId === dotsId && !jumpPopover.closing) {
+      closeJumpPopover(false);
+      return;
+    }
+    const parentEl = side === 'top' ? topPaginationRef.current : bottomPaginationRef.current;
+    let leftOffset = 130;
+    let topOffset = 0;
+    let parentHeight = 70;
+    if (parentEl && dotsBtn) {
+      const dotsRect = dotsBtn.getBoundingClientRect();
+      const parentRect = parentEl.getBoundingClientRect();
+      const relativeLeft = (dotsRect.left - parentRect.left) + (dotsRect.width / 2);
+      const halfWidth = 122;
+      leftOffset = Math.max(halfWidth + 10, Math.min(parentRect.width - halfWidth - 10, relativeLeft));
+      parentHeight = parentRect.height || 70;
+      topOffset = parentHeight + 10;
+    }
+    const CHUNK_SIZE = 19;
+    const maxChunk = Math.max(0, Math.floor((totalEventPages - 1) / CHUNK_SIZE));
+    const initChunk = Math.min(maxChunk, Math.floor(safeEventsPage / CHUNK_SIZE));
+    if (jumpPopoverCloseTimerRef.current) {
+      clearTimeout(jumpPopoverCloseTimerRef.current);
+      jumpPopoverCloseTimerRef.current = null;
+    }
+    setJumpPopover({
+      side,
+      dotsId,
+      chunk: initChunk,
+      leftOffset,
+      parentHeight,
+      topOffset,
+      closing: false
+    });
+  };
+
+  const paginationPageItems = useMemo(() => {
+    const activePageNum = safeEventsPage + 1;
+    const delta = 1;
+    const range = [];
+    for (let i = 1; i <= totalEventPages; i++) {
+      if (i === 1 || i === totalEventPages || (i >= activePageNum - delta && i <= activePageNum + delta)) {
+        range.push(i);
+      }
+    }
+    const finalPages = [];
+    let l;
+    for (const i of range) {
+      if (l) {
+        if (i - l === 2) finalPages.push(l + 1);
+        else if (i - l > 2) finalPages.push('...');
+      }
+      finalPages.push(i);
+      l = i;
+    }
+    return finalPages;
+  }, [safeEventsPage, totalEventPages]);
+
+  const displayedMessages = useMemo(() => {
+    if (activeTab === 'events') {
+      return orderedEvents.slice(safeEventsPage * EVENTS_PER_PAGE, (safeEventsPage + 1) * EVENTS_PER_PAGE);
+    }
+    return tabFilteredMessages;
+  }, [activeTab, orderedEvents, safeEventsPage, tabFilteredMessages]);
+
+  const renderEventsPagination = (side = 'top') => {
+    const isTop = side === 'top';
+    const isPopoverHere = jumpPopover && jumpPopover.side === side;
+    const CHUNK_SIZE = 19;
+    const maxChunk = Math.max(0, Math.floor((totalEventPages - 1) / CHUNK_SIZE));
+    const currentChunk = isPopoverHere ? Math.min(maxChunk, Math.max(0, jumpPopover.chunk)) : 0;
+    const startPage = (currentChunk * CHUNK_SIZE) + 1;
+    const endPage = Math.min(startPage + CHUNK_SIZE - 1, totalEventPages);
+    const hasPrevChunk = currentChunk > 0;
+    const hasNextChunk = totalEventPages > (currentChunk + 1) * CHUNK_SIZE;
+
+    return (
+      <div
+        ref={isTop ? topPaginationRef : bottomPaginationRef}
+        className={`pagination-controls ${isTop ? 'pagination-top' : 'pagination-bottom'} glassmorphism`}
+      >
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm nav-btn prev-page-btn"
+          disabled={safeEventsPage === 0}
+          onClick={() => safeEventsPage > 0 && handleEventsPageChange(safeEventsPage - 1, side)}
+        >
+          ← Newer Events
+        </button>
+
+        <div className="pagination-pages">
+          {paginationPageItems.map((item, idx) => {
+            if (item === '...') {
+              const dotsId = `${side}-${idx}`;
+              return (
+                <button
+                  key={dotsId}
+                  type="button"
+                  className="page-dots"
+                  data-dots-index={dotsId}
+                  onClick={(e) => handleToggleJumpPopover(e, side, dotsId)}
+                >
+                  ...
+                </button>
+              );
+            }
+            const pageIndex = item - 1;
+            const isActive = pageIndex === safeEventsPage;
+            return (
+              <button
+                key={`p-${side}-${item}`}
+                type="button"
+                className={`page-number-btn ${isActive ? 'active' : ''}`}
+                data-page={pageIndex}
+                onClick={() => !isActive && handleEventsPageChange(pageIndex, side)}
+              >
+                {item}
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm nav-btn next-page-btn"
+          disabled={safeEventsPage >= totalEventPages - 1}
+          onClick={() => safeEventsPage < totalEventPages - 1 && handleEventsPageChange(safeEventsPage + 1, side)}
+        >
+          Older Events →
+        </button>
+
+        {isPopoverHere && (
+          <div
+            id="page-jump-popover"
+            className={`page-jump-popover${jumpPopover.closing ? ' closing' : ''}${isTop ? ' open-down' : ''}`}
+            style={{
+              left: `${jumpPopover.leftOffset}px`,
+              ...(isTop
+                ? { top: `${jumpPopover.topOffset}px`, transformOrigin: 'center top' }
+                : { bottom: `${jumpPopover.parentHeight + 10}px`, transformOrigin: 'center bottom' })
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="page-jump-header">
+              <button
+                type="button"
+                className="page-jump-nav-btn page-jump-prev"
+                disabled={!hasPrevChunk}
+                title="Previous pages"
+                onClick={() => hasPrevChunk && setJumpPopover((prev) => prev ? { ...prev, chunk: Math.max(0, prev.chunk - 1) } : prev)}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="15 18 9 12 15 6"></polyline>
+                </svg>
+              </button>
+              <span className="page-jump-title">Jump to Page</span>
+              <button
+                type="button"
+                className="page-jump-nav-btn page-jump-next"
+                disabled={!hasNextChunk}
+                title="Next pages"
+                onClick={() => hasNextChunk && setJumpPopover((prev) => prev ? { ...prev, chunk: Math.min(maxChunk, prev.chunk + 1) } : prev)}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+              </button>
+            </div>
+            <div className="page-jump-grid">
+              {Array.from({ length: endPage - startPage + 1 }, (_, i) => {
+                const p = startPage + i;
+                const pIdx = p - 1;
+                const isCurr = pIdx === safeEventsPage;
+                return (
+                  <button
+                    key={`jump-${p}`}
+                    type="button"
+                    className={`page-grid-btn ${isCurr ? 'active' : ''}`}
+                    onClick={() => handleEventsPageChange(pIdx, side)}
+                  >
+                    {p}
+                  </button>
+                );
+              })}
+              {hasNextChunk && (
+                <button
+                  type="button"
+                  className="page-grid-btn page-grid-next"
+                  title="Next pages"
+                  onClick={() => setJumpPopover((prev) => prev ? { ...prev, chunk: Math.min(maxChunk, prev.chunk + 1) } : prev)}
+                >
+                  &gt;
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const getUsernameColor = (msg) => {
     const platform = msg.platform;
@@ -2850,6 +3251,133 @@ export default function ChatFeed({
       >
         <TooltipProvider delayDuration={150}>
           <div ref={innerRef} style={{ display: 'flex', flexDirection: 'column', gap: 'inherit', width: '100%' }}>
+          {activeTab === 'events' && eventsSummary && tabFilteredMessages.length > 0 && (
+            <>
+              <div className="events-summary-panel glassmorphism">
+                <div className="events-summary-header">
+                  <div className="events-summary-title-row">
+                    <NotesIcon size={16} color="#ffffff" />
+                    <span className="events-summary-title">Events Summary</span>
+                  </div>
+                  <span className="events-summary-meta">
+                    {selectedEventFilter ? (
+                      <>
+                        {selectedEventFilter === 'superchat'
+                          ? 'Super Chats'
+                          : selectedEventFilter === 'jewels'
+                            ? 'Jewels'
+                            : selectedEventFilter === 'membership'
+                              ? 'Memberships'
+                              : 'Kick Gifts'} · {orderedEvents.length.toLocaleString()} shown · Page {safeEventsPage + 1} of {totalEventPages}
+                      </>
+                    ) : (
+                      <>Page {safeEventsPage + 1} of {totalEventPages} · {eventsSummary.totalEvents.toLocaleString()} total events</>
+                    )}
+                  </span>
+                </div>
+                <div className="events-summary-grid">
+                  <button
+                    type="button"
+                    className={`events-summary-card is-total ${selectedEventFilter === null ? 'is-active' : ''}`}
+                    onClick={() => {
+                      setSelectedEventFilter(null);
+                      setEventsPage(0);
+                      closeJumpPopover(true);
+                    }}
+                  >
+                    <div className="events-summary-label">
+                      <NotesIcon size={14} color="#ffffff" />
+                      <span>All</span>
+                    </div>
+                    <div className="events-summary-value">{eventsSummary.totalEvents.toLocaleString()}</div>
+                    <div className="events-summary-sub">All recorded</div>
+                  </button>
+                  <button
+                    type="button"
+                    className={`events-summary-card is-superchat ${selectedEventFilter === 'superchat' ? 'is-active' : ''}`}
+                    onClick={() => {
+                      setSelectedEventFilter((prev) => (prev === 'superchat' ? null : 'superchat'));
+                      setEventsPage(0);
+                      closeJumpPopover(true);
+                    }}
+                  >
+                    <div className="events-summary-label">
+                      <EarningIcon size={14} currency={currencySymbol} color="#eab308" />
+                      <span>Superchat</span>
+                    </div>
+                    <div className="events-summary-value is-superchat">{formatSummaryAmount(eventsSummary.superchatTotal)}</div>
+                    <div className="events-summary-sub">{eventsSummary.superchatCount.toLocaleString()} received</div>
+                  </button>
+                  <button
+                    type="button"
+                    className={`events-summary-card is-membership ${selectedEventFilter === 'membership' ? 'is-active' : ''}`}
+                    onClick={() => {
+                      setSelectedEventFilter((prev) => (prev === 'membership' ? null : 'membership'));
+                      setEventsPage(0);
+                      closeJumpPopover(true);
+                    }}
+                  >
+                    <div className="events-summary-label">
+                      <MembershipIcon size={14} color="#10b981" />
+                      <span>Membership</span>
+                    </div>
+                    <div className="events-summary-value is-membership">{eventsSummary.membershipCount.toLocaleString()}</div>
+                    <div className="events-summary-sub">Joined &amp; gifted</div>
+                  </button>
+                  <button
+                    type="button"
+                    className={`events-summary-card is-jewels ${selectedEventFilter === 'jewels' ? 'is-active' : ''}`}
+                    onClick={() => {
+                      setSelectedEventFilter((prev) => (prev === 'jewels' ? null : 'jewels'));
+                      setEventsPage(0);
+                      closeJumpPopover(true);
+                    }}
+                  >
+                    <div className="events-summary-label">
+                      <YoutubeJewelIcon size={14} />
+                      <span>Jewels</span>
+                    </div>
+                    <div className="events-summary-value is-jewels">{eventsSummary.jewelsTotal.toLocaleString()}</div>
+                    <div className="events-summary-sub">{eventsSummary.jewelsCount.toLocaleString()} gifts</div>
+                  </button>
+                  {eventsSummary.kickGiftsCount > 0 && (
+                    <button
+                      type="button"
+                      className={`events-summary-card is-kick ${selectedEventFilter === 'kick_gifts' ? 'is-active' : ''}`}
+                      onClick={() => {
+                        setSelectedEventFilter((prev) => (prev === 'kick_gifts' ? null : 'kick_gifts'));
+                        setEventsPage(0);
+                        closeJumpPopover(true);
+                      }}
+                    >
+                      <div className="events-summary-label">
+                        <PlatformLogo platform="kick" size={13} />
+                        <span>Kick Gifts</span>
+                      </div>
+                      <div className="events-summary-value is-kick">{eventsSummary.kickGiftsTotal.toLocaleString()}</div>
+                      <div className="events-summary-sub">{eventsSummary.kickGiftsCount.toLocaleString()} KICKs gifts</div>
+                    </button>
+                  )}
+                </div>
+              </div>
+              {renderEventsPagination('top')}
+              {orderedEvents.length === 0 && selectedEventFilter && (
+                <div className="events-filtered-empty">
+                  <span>No events match this filter yet.</span>
+                  <button
+                    type="button"
+                    className="events-filtered-reset-btn"
+                    onClick={() => {
+                      setSelectedEventFilter(null);
+                      setEventsPage(0);
+                    }}
+                  >
+                    Show All Events
+                  </button>
+                </div>
+              )}
+            </>
+          )}
           {tabFilteredMessages.length === 0 ? (
             <div className="empty-feed-container">
               <div className="empty-feed-card">
@@ -2936,7 +3464,7 @@ export default function ChatFeed({
           ) : (
             (() => {
               let chatRowIndex = 0;
-              return tabFilteredMessages.map((msg, idx) => {
+              const rows = displayedMessages.map((msg, idx) => {
                 const cleanMsgUser = (msg.username || '').replace(/^@+/, '').trim().toLowerCase();
                 const cleanMsgDisplay = (msg.displayName || '').replace(/^@+/, '').trim().toLowerCase();
                 const msgChanId = msg.channelId || msg.userId || '';
@@ -3058,13 +3586,20 @@ export default function ChatFeed({
                   />
                 );
               });
+              if (activeTab === 'events') {
+                return <div className="events-tab-items">{rows}</div>;
+              }
+              return rows;
             })()
+          )}
+          {activeTab === 'events' && totalEventPages > 1 && orderedEvents.length > 0 && (
+            renderEventsPagination('bottom')
           )}
           </div>
         </TooltipProvider>
       </div>
 
-      {!isLocked && unreadCount > 0 && (
+      {activeTab !== 'events' && !isLocked && unreadCount > 0 && (
         <div
           className="scroll-lock-banner"
           onClick={() => {
