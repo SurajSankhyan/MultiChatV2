@@ -58,6 +58,78 @@ function parseCandidateTimestamp(candidateTime: any): { startTime: number | null
   return { startTime: null, isExact: false };
 }
 
+function parseRelativeStartDateText(text: any): number | null {
+  if (!text || typeof text !== 'string') return null;
+  const clean = text.replace(/[\u00A0\u202F]/g, ' ').trim();
+  // Match YouTube live strings like "Started streaming 58 minutes ago", "Started streaming 1 hour ago", "Started streaming 42 seconds ago"
+  const relMatch = clean.match(/(?:started\s+streaming|streamed\s+live|started)\s+(?:(\d+(?:[.,]\d+)?)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)\s+ago|just\s+now|moments?\s+ago)/i) ||
+                   clean.match(/^(\d+(?:[.,]\d+)?)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)\s+ago$/i);
+  if (relMatch) {
+    if (/just\s+now|moments?\s+ago/i.test(relMatch[0])) {
+      return Date.now();
+    }
+    const num = parseFloat((relMatch[1] || '0').replace(/,/g, ''));
+    const unit = (relMatch[2] || '').toLowerCase();
+    if (!isNaN(num) && num >= 0) {
+      let multMs = 0;
+      if (unit.startsWith('sec')) multMs = 1000;
+      else if (unit.startsWith('min')) multMs = 60 * 1000;
+      else if (unit.startsWith('h')) multMs = 3600 * 1000;
+      else if (unit.startsWith('d')) multMs = 86400 * 1000;
+      if (multMs > 0) {
+        return Math.max(1000, Date.now() - Math.round(num * multMs));
+      }
+    }
+  }
+  // Match absolute date forms like "Started streaming on Dec 14, 2026"
+  const dateOnly = clean.replace(/^(?:started\s+streaming|streamed\s+live)\s+(?:on\s+)?/i, '').trim();
+  if (dateOnly && dateOnly !== clean) {
+    const parsed = Date.parse(dateOnly);
+    if (!isNaN(parsed) && parsed > 0 && parsed <= Date.now() + 60000) {
+      return parsed;
+    }
+  }
+  return null;
+}
+
+function extractLikesFromYtInitialData(dataJson: any, rawJsonStr?: string): number {
+  if (dataJson?.contents) {
+    try {
+      const results = dataJson.contents.twoColumnWatchNextResults?.results?.results?.contents;
+      if (Array.isArray(results)) {
+        const videoPrimaryInfo = results.find((c: any) => c.videoPrimaryInfoRenderer)?.videoPrimaryInfoRenderer;
+        const actions = videoPrimaryInfo?.videoActions?.menuRenderer?.topLevelButtons;
+        if (Array.isArray(actions)) {
+          const likeBtnVm = actions.find((a: any) => a.segmentedLikeDislikeButtonViewModel)
+            ?.segmentedLikeDislikeButtonViewModel?.likeButtonViewModel?.likeButtonViewModel
+            ?.toggleButtonViewModel?.toggleButtonViewModel?.defaultButtonViewModel?.buttonViewModel;
+
+          const accText = likeBtnVm?.accessibilityText || '';
+          const accMatch = typeof accText === 'string' && accText.match(/along\s+with\s+([0-9.,\s\u00A0KMBkmb]+)\s+other/i);
+          if (accMatch && accMatch[1]) {
+            const parsedAcc = parseViewerCountString(accMatch[1]);
+            if (parsedAcc > 0) return parsedAcc;
+          }
+          if (likeBtnVm?.title) {
+            const parsedTitle = parseViewerCountString(String(likeBtnVm.title));
+            if (parsedTitle > 0) return parsedTitle;
+          }
+        }
+      }
+    } catch (e) {}
+  }
+
+  if (rawJsonStr) {
+    const accMatch = rawJsonStr.match(/"accessibilityText"\s*:\s*"like\s+this\s+video\s+along\s+with\s+([0-9.,\s\u00A0KMBkmb]+)\s+other/i);
+    if (accMatch && accMatch[1]) {
+      const parsed = parseViewerCountString(accMatch[1]);
+      if (parsed > 0) return parsed;
+    }
+  }
+
+  return 0;
+}
+
 function parseViewerCountString(str: any): number {
   if (!str || typeof str !== 'string') return 0;
   const clean = str.replace(/[\u00A0\u202F]/g, ' ').trim();
@@ -91,8 +163,9 @@ function parsePlayerJson(json: any) {
     !liveDetails?.actualEndTime &&
     !json.playabilityStatus?.errorScreen
   );
-  const rawViewers = liveDetails?.concurrentViewers || liveDetails?.viewerCount || (json.videoDetails?.isLive ? json.videoDetails?.viewCount : 0);
-  const viewers = isLive ? (parseInt(rawViewers, 10) || 0) : 0;
+  // Only use genuine concurrent viewer fields (NEVER cumulative videoDetails.viewCount)
+  const rawViewers = liveDetails?.concurrentViewers || liveDetails?.viewerCount || null;
+  const viewers = isLive && rawViewers ? (parseInt(rawViewers, 10) || 0) : 0;
   const title = json.videoDetails?.title || '';
   const author = json.videoDetails?.author || '';
 
@@ -127,6 +200,26 @@ function parsePlayerJson(json: any) {
 function parseHtmlMetadata(html: string) {
   if (!html || typeof html !== 'string') return null;
 
+  let playerJson: any = null;
+  try {
+    const playerMatch = html.match(/ytInitialPlayerResponse\s*=\s*(\{.*?\});\s*(?:var\s+meta|<\/script>)/s) ||
+                        html.match(/ytInitialPlayerResponse\s*=\s*(\{.*?\});/);
+    if (playerMatch && playerMatch[1]) {
+      playerJson = JSON.parse(playerMatch[1]);
+    }
+  } catch (e) {}
+
+  let dataJson: any = null;
+  let rawDataJsonStr = '';
+  try {
+    const dataMatch = html.match(/ytInitialData\s*=\s*(\{.*?\});\s*(?:var\s+meta|<\/script>)/s) ||
+                      html.match(/ytInitialData\s*=\s*(\{.*?\});/);
+    if (dataMatch && dataMatch[1]) {
+      rawDataJsonStr = dataMatch[1];
+      dataJson = JSON.parse(dataMatch[1]);
+    }
+  } catch (e) {}
+
   const isExplicitOffline = 
     html.includes('"status":"LIVE_STREAM_OFFLINE"') ||
     html.includes('"reason":"This live stream has ended."') ||
@@ -135,7 +228,12 @@ function parseHtmlMetadata(html: string) {
     html.includes('"isLiveNow":false') ||
     html.includes('"isLive":false');
 
+  const mf = playerJson?.microformat?.playerMicroformatRenderer;
+  const liveDetails = mf?.liveBroadcastDetails;
+
   const isLive = !isExplicitOffline && (
+    playerJson?.videoDetails?.isLive === true ||
+    liveDetails?.isLiveNow === true ||
     html.includes('"isLive":true') || 
     html.includes('"isLiveNow":true') ||
     html.includes('BADGE_STYLE_TYPE_LIVE_NOW') ||
@@ -148,28 +246,39 @@ function parseHtmlMetadata(html: string) {
                          html.match(/"actualStartTime"\s*:\s*"([^"]+)"/i) ||
                          html.match(/"startTimestamp"\s*:\s*"([^"]+)"/i);
   
-  let candidateTime = startDateMatch ? startDateMatch[1] : null;
+  let candidateTime: any = liveDetails?.actualStartTime || liveDetails?.startTimestamp || (startDateMatch ? startDateMatch[1] : null);
   let { startTime, isExact } = parseCandidateTimestamp(candidateTime);
+
+  const primaryInfo = dataJson?.contents?.twoColumnWatchNextResults?.results?.results?.contents
+    ?.find((c: any) => c.videoPrimaryInfoRenderer)?.videoPrimaryInfoRenderer;
+
+  if (!startTime && isLive) {
+    const dateTextStr = primaryInfo?.dateText?.simpleText || primaryInfo?.dateText?.runs?.map((r: any) => r.text).join('') || '';
+    const relMs = parseRelativeStartDateText(dateTextStr);
+    if (relMs) {
+      startTime = relMs;
+      isExact = false;
+    }
+  }
 
   let viewers = 0;
   if (isLive) {
-    // 1. Try ytInitialPlayerResponse inside HTML
-    try {
-      const playerMatch = html.match(/ytInitialPlayerResponse\s*=\s*(\{.*?\});\s*(?:var\s+meta|<\/script>)/s) ||
-                          html.match(/ytInitialPlayerResponse\s*=\s*(\{.*?\});/);
-      if (playerMatch && playerMatch[1]) {
-        const playerJson = JSON.parse(playerMatch[1]);
-        const mf = playerJson?.microformat?.playerMicroformatRenderer;
-        const liveDetails = mf?.liveBroadcastDetails;
-        const candidateViewers = liveDetails?.concurrentViewers || liveDetails?.viewerCount || (playerJson?.videoDetails?.isLive ? playerJson?.videoDetails?.viewCount : null);
-        if (candidateViewers) {
-          const parsedV = parseInt(candidateViewers, 10);
-          if (!isNaN(parsedV) && parsedV > 0) viewers = parsedV;
-        }
-      }
-    } catch (e) {}
+    // 1. Strict concurrent viewers from player microformat (NEVER use cumulative videoDetails.viewCount)
+    const candidateViewers = liveDetails?.concurrentViewers || liveDetails?.viewerCount || null;
+    if (candidateViewers) {
+      const parsedV = parseInt(candidateViewers, 10);
+      if (!isNaN(parsedV) && parsedV > 0) viewers = parsedV;
+    }
 
-    // 2. Direct regex for "concurrentViewers" or "originalViewCount" in html
+    // 2. Concurrent viewers from ytInitialData videoViewCountRenderer (most accurate live watching count!)
+    if (!viewers && primaryInfo?.viewCount?.videoViewCountRenderer) {
+      const vvr = primaryInfo.viewCount.videoViewCountRenderer;
+      const vText = vvr.originalViewCount || vvr.extraShortViewCount?.simpleText || vvr.viewCount?.simpleText || vvr.viewCount?.runs?.map((r: any) => r.text).join('') || '';
+      const parsedV = parseViewerCountString(String(vText));
+      if (parsedV > 0) viewers = parsedV;
+    }
+
+    // 3. Direct regex for "concurrentViewers" or "originalViewCount" in html
     if (!viewers) {
       const directMatch = html.match(/"concurrentViewers"\s*:\s*"?(\d+)"?/i) ||
                           html.match(/"originalViewCount"\s*:\s*"?(\d+)"?/i);
@@ -179,9 +288,9 @@ function parseHtmlMetadata(html: string) {
       }
     }
 
-    // 3. Try "viewCountText" / "shortViewCountText" in html
+    // 4. Try "viewCountText" / "shortViewCountText" ONLY if not playerJson total views
     if (!viewers) {
-      const textBlocks = ['"shortViewCountText"', '"viewCountText"', '"viewCount"'];
+      const textBlocks = ['"shortViewCountText"', '"viewCountText"'];
       for (const block of textBlocks) {
         const idx = html.indexOf(block);
         if (idx !== -1) {
@@ -198,7 +307,7 @@ function parseHtmlMetadata(html: string) {
       }
     }
 
-    // 4. Try regex matching watching pattern across languages
+    // 5. Try regex matching watching pattern across languages
     if (!viewers) {
       const watchingMatch = html.match(/([0-9.,\s\u00A0KMBkmb]+)\s*(?:watching|watching\s+now|waiting|en\s+direct|en\s+vivo|spectateurs|zuschauer|espectadores|लोग\s+देख\s+रहे\s+हैं|視聴中)/i);
       if (watchingMatch && watchingMatch[1]) {
@@ -208,29 +317,38 @@ function parseHtmlMetadata(html: string) {
     }
   }
 
-  let likes = 0;
-  const likeMatch = html.match(/"likeCount"\s*:\s*"([0-9.,KMBkmb]+)"/i) || 
-                    html.match(/"likeCount"\s*:\s*([0-9]+)/i) ||
-                    html.match(/"label"\s*:\s*"([0-9.,\s\u00A0KMBkmb]+)\s+likes?"/i) ||
-                    html.match(/"defaultText"\s*:\s*\{\s*"accessibility"\s*:\s*\{\s*"accessibilityData"\s*:\s*\{\s*"label"\s*:\s*"([0-9.,\s\u00A0KMBkmb]+)\s+likes?"/i);
-  if (likeMatch && likeMatch[1]) {
-    const parsedL = parseViewerCountString(likeMatch[1]);
-    if (parsedL > 0) likes = parsedL;
+  let likes = extractLikesFromYtInitialData(dataJson, rawDataJsonStr || html);
+  if (!likes) {
+    const likeMatch = html.match(/"likeCount"\s*:\s*"([0-9.,KMBkmb]+)"/i) || 
+                      html.match(/"likeCount"\s*:\s*([0-9]+)/i) ||
+                      html.match(/"label"\s*:\s*"([0-9.,\s\u00A0KMBkmb]+)\s+likes?"/i) ||
+                      html.match(/"defaultText"\s*:\s*\{\s*"accessibility"\s*:\s*\{\s*"accessibilityData"\s*:\s*\{\s*"label"\s*:\s*"([0-9.,\s\u00A0KMBkmb]+)\s+likes?"/i);
+    if (likeMatch && likeMatch[1]) {
+      const parsedL = parseViewerCountString(likeMatch[1]);
+      if (parsedL > 0) likes = parsedL;
+    }
   }
 
-  let title = '';
-  const titleMatch = html.match(/<title>([^<]+)<\/title>/i);
-  if (titleMatch && titleMatch[1]) {
-    title = titleMatch[1].replace(' - YouTube', '').trim();
+  let title = playerJson?.videoDetails?.title ||
+              primaryInfo?.title?.runs?.map((r: any) => r.text).join('') ||
+              primaryInfo?.title?.simpleText || '';
+  if (!title) {
+    const titleMatch = html.match(/<title>([^<]+)<\/title>/i);
+    if (titleMatch && titleMatch[1]) {
+      const cleanedTitle = titleMatch[1].replace(/\s*-\s*YouTube$/i, '').trim();
+      if (cleanedTitle && cleanedTitle.toLowerCase() !== 'youtube') {
+        title = cleanedTitle;
+      }
+    }
   }
 
-  let isShorts = html.includes('"isShortsEligible":true');
-  if (!isShorts) {
-    const formatMatches = [...html.matchAll(/"width"\s*:\s*(\d+)\s*,\s*"height"\s*:\s*(\d+)[^}]*?(?:"qualityLabel"|"fps")/g)];
-    for (const m of formatMatches) {
-      const w = parseInt(m[1], 10);
-      const h = parseInt(m[2], 10);
-      if (w > 0 && h > 0 && h > w) {
+  // Detect Shorts strictly from THIS video's canonical URL or playerJson (never scan sidebar recommendations)
+  const canonicalIsShorts = /<link\s+rel="canonical"\s+href="[^"]*\/shorts\//i.test(html);
+  let isShorts = Boolean(canonicalIsShorts || mf?.isShortsEligible === true);
+  if (!isShorts && playerJson?.streamingData) {
+    const formats = playerJson.streamingData.adaptiveFormats || playerJson.streamingData.formats || [];
+    for (const fmt of formats) {
+      if (fmt?.width && fmt?.height && fmt.height > fmt.width) {
         isShorts = true;
         break;
       }
@@ -243,13 +361,13 @@ function parseHtmlMetadata(html: string) {
     success: true,
     isLive,
     startTime: isLive ? startTime : null,
-    isExact: isLive ? (isExact || true) : false,
+    isExact: Boolean(isLive && startTime && isExact),
     startTimestamp: isLive ? (candidateTime || (startTime ? new Date(startTime).toISOString() : null)) : null,
     uptimeSeconds,
     viewers: isLive ? viewers : 0,
     likes,
     title,
-    author: '',
+    author: playerJson?.videoDetails?.author || '',
     isShorts
   };
 }
@@ -453,8 +571,51 @@ async function resolveLiveVideoId(channelOrHandle: string, cookie?: string): Pro
   return null;
 }
 
+async function fetchNextLiveMetadata(videoId: string, cookie?: string) {
+  try {
+    const res = await fetch(`https://www.youtube.com/youtubei/v1/next?key=${DEFAULT_INNERTUBE_KEY}`, {
+      cache: 'no-store',
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Origin': 'https://www.youtube.com',
+        'Referer': `https://www.youtube.com/watch?v=${videoId}`,
+        'Cookie': cookie || 'SOCS=CAESEwgDEgk2OTM5NjU2OTIaAmVuIAEaBgiA_LyaBg; PREF=tz=UTC&f6=40000000&hl=en'
+      },
+      body: JSON.stringify({
+        context: { client: { clientName: 'WEB', clientVersion: '2.20250201.01.00', hl: 'en', gl: 'US' } },
+        videoId
+      })
+    });
+    if (!res.ok) return null;
+    const rawText = await res.text();
+    const json = JSON.parse(rawText);
+    const results = json?.contents?.twoColumnWatchNextResults?.results?.results?.contents;
+    if (!Array.isArray(results)) return null;
+    const primaryInfo = results.find((c: any) => c.videoPrimaryInfoRenderer)?.videoPrimaryInfoRenderer;
+    const secondaryInfo = results.find((c: any) => c.videoSecondaryInfoRenderer)?.videoSecondaryInfoRenderer;
+    const vvr = primaryInfo?.viewCount?.videoViewCountRenderer;
+    const isLive = Boolean(vvr?.isLive === true || rawText.includes('"liveChatRenderer"')) && !rawText.includes('"liveChatReplayRenderer"');
+    const vText = vvr?.originalViewCount || vvr?.extraShortViewCount?.simpleText || vvr?.viewCount?.simpleText || vvr?.viewCount?.runs?.map((r: any) => r.text).join('') || '';
+    const viewers = isLive ? parseViewerCountString(String(vText)) : 0;
+    const likes = extractLikesFromYtInitialData(json, rawText);
+    const dateTextStr = primaryInfo?.dateText?.simpleText || primaryInfo?.dateText?.runs?.map((r: any) => r.text).join('') || '';
+    const relStartTime = isLive ? parseRelativeStartDateText(dateTextStr) : null;
+    const title = primaryInfo?.title?.runs?.map((r: any) => r.text).join('') || primaryInfo?.title?.simpleText || '';
+    const author = secondaryInfo?.owner?.videoOwnerRenderer?.title?.runs?.map((r: any) => r.text).join('') || '';
+    return { isLive, viewers, likes, startTime: relStartTime, title, author };
+  } catch (e) {
+    return null;
+  }
+}
+
 export async function fetchLiveStreamInfo(videoId: string, cookie?: string) {
   if (!videoId) return null;
+
+  const effectiveCookie = cookie || 'SOCS=CAESEwgDEgk2OTM5NjU2OTIaAmVuIAEaBgiA_LyaBg; PREF=tz=UTC&f6=40000000&hl=en';
+  let bestResult: any = null;
 
   // 1. Primary: Watch page HTML GET (most accurate for live concurrent viewers, likes, and exact start time)
   try {
@@ -464,76 +625,112 @@ export async function fetchLiveStreamInfo(videoId: string, cookie?: string) {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36',
         'Accept-Language': 'en-US,en;q=0.9',
-        ...(cookie ? { 'Cookie': cookie } : {})
+        'Cookie': effectiveCookie
       }
     });
     if (watchRes.ok) {
       const html = await watchRes.text();
       const parsed = parseHtmlMetadata(html);
       if (parsed && (parsed.startTime || parsed.isLive)) {
-        if (parsed.isLive && (!parsed.viewers || parsed.viewers === 0)) {
-          try {
-            const yt = await getInnertubeInstance(undefined, cookie);
-            const basicInfo = await yt.getBasicInfo(videoId);
-            const bi = basicInfo?.basic_info as any;
-            if (bi) {
-              const biViewers = typeof bi.concurrent_viewers === 'number' && bi.concurrent_viewers > 0
-                ? bi.concurrent_viewers
-                : (parseInt(bi.concurrent_viewers, 10) || (typeof bi.view_count === 'number' && bi.view_count > 0 ? bi.view_count : (parseInt(bi.view_count, 10) || 0)));
-              if (biViewers > 0) {
-                parsed.viewers = biViewers;
-              }
-              if (!parsed.likes && bi.like_count) {
-                parsed.likes = typeof bi.like_count === 'number' ? bi.like_count : (parseInt(bi.like_count, 10) || 0);
-              }
-            }
-          } catch (e) {}
-        }
-        return parsed;
+        bestResult = parsed;
       }
     }
   } catch (e) {}
 
-  // 2. Secondary: InnerTube Engine via youtubei.js
-  try {
-    const yt = await getInnertubeInstance(undefined, cookie);
-    const basicInfo = await yt.getBasicInfo(videoId);
-    if (basicInfo && basicInfo.basic_info) {
-      const bi = basicInfo.basic_info as any;
-      const candidateTime = bi.start_timestamp;
-      const { startTime, isExact } = parseCandidateTimestamp(candidateTime);
-
-      const isLive = Boolean(bi.is_live === true && !bi.is_ended && !bi.actual_end_time);
-      const viewers = isLive ? (
-        typeof bi.concurrent_viewers === 'number' && bi.concurrent_viewers > 0
-          ? bi.concurrent_viewers
-          : (parseInt(bi.concurrent_viewers, 10) || (typeof bi.view_count === 'number' && bi.view_count > 0 ? bi.view_count : (parseInt(bi.view_count, 10) || 0)))
-      ) : 0;
-      const likes = typeof bi.like_count === 'number' ? bi.like_count : (parseInt(bi.like_count, 10) || 0);
-      const title = bi.title || '';
-      const author = bi.author || bi.channel?.name || '';
-      const isShorts = !!(bi.is_shorts || (bi.embed?.width && bi.embed?.height && bi.embed.height > bi.embed.width));
-
-      const uptimeSeconds = (isLive && startTime) ? Math.max(0, Math.floor((Date.now() - startTime) / 1000)) : null;
-
-      if (startTime || isLive) {
-        return {
+  // Enrich any missing fields (common when cloud IPs trigger LOGIN_REQUIRED on ytInitialPlayerResponse) via /youtubei/v1/next
+  if (!bestResult || (bestResult.isLive && (!bestResult.startTime || !bestResult.viewers || !bestResult.likes || !bestResult.title))) {
+    const nextMeta = await fetchNextLiveMetadata(videoId, effectiveCookie);
+    if (nextMeta && nextMeta.isLive) {
+      if (!bestResult) {
+        bestResult = {
           success: true,
-          isLive,
-          startTime: isLive ? startTime : null,
-          isExact: isLive ? (isExact || !!bi.start_timestamp) : false,
-          startTimestamp: isLive ? (candidateTime ? new Date(startTime || candidateTime).toISOString() : (startTime ? new Date(startTime).toISOString() : null)) : null,
-          uptimeSeconds,
-          viewers,
-          likes,
-          title,
-          author,
-          isShorts
+          isLive: true,
+          startTime: nextMeta.startTime,
+          isExact: false,
+          startTimestamp: nextMeta.startTime ? new Date(nextMeta.startTime).toISOString() : null,
+          uptimeSeconds: nextMeta.startTime ? Math.max(0, Math.floor((Date.now() - nextMeta.startTime) / 1000)) : null,
+          viewers: nextMeta.viewers || 0,
+          likes: nextMeta.likes || 0,
+          title: nextMeta.title || '',
+          author: nextMeta.author || '',
+          isShorts: false
         };
+      } else {
+        if (!bestResult.startTime && nextMeta.startTime) {
+          bestResult.startTime = nextMeta.startTime;
+          bestResult.isExact = false;
+          bestResult.startTimestamp = new Date(nextMeta.startTime).toISOString();
+          bestResult.uptimeSeconds = Math.max(0, Math.floor((Date.now() - nextMeta.startTime) / 1000));
+        }
+        if ((!bestResult.viewers || bestResult.viewers === 0) && nextMeta.viewers > 0) {
+          bestResult.viewers = nextMeta.viewers;
+        }
+        if ((!bestResult.likes || bestResult.likes === 0) && nextMeta.likes > 0) {
+          bestResult.likes = nextMeta.likes;
+        }
+        if (!bestResult.title && nextMeta.title) bestResult.title = nextMeta.title;
+        if (!bestResult.author && nextMeta.author) bestResult.author = nextMeta.author;
       }
     }
-  } catch (err: any) {
-    console.warn('[Live-Info API] youtubei.js getBasicInfo notice:', err.message);
+  }
+
+  if (bestResult && bestResult.isLive && bestResult.isExact && bestResult.startTime && bestResult.viewers > 0 && bestResult.likes > 0) {
+    return bestResult;
+  }
+
+  // 2. Secondary: InnerTube Engine via youtubei.js (useful when startTime wasn't exact or watch HTML failed)
+  if (!bestResult || !bestResult.startTime || !bestResult.isExact || !bestResult.viewers || !bestResult.likes) {
+    try {
+      const yt = await getInnertubeInstance(undefined, cookie);
+      const basicInfo = await yt.getBasicInfo(videoId);
+      if (basicInfo && basicInfo.basic_info) {
+        const bi = basicInfo.basic_info as any;
+        const candidateTime = bi.start_timestamp;
+        const { startTime, isExact } = parseCandidateTimestamp(candidateTime);
+
+        const isLive = Boolean(bi.is_live === true && !bi.is_ended && !bi.actual_end_time);
+        // Only use genuine concurrent_viewers (never cumulative bi.view_count)
+        const concurrentV = typeof bi.concurrent_viewers === 'number' && bi.concurrent_viewers > 0
+          ? bi.concurrent_viewers
+          : (parseInt(bi.concurrent_viewers, 10) || 0);
+        const biLikes = typeof bi.like_count === 'number' ? bi.like_count : (parseInt(bi.like_count, 10) || 0);
+
+        if (bestResult) {
+          if (isLive && startTime && (!bestResult.startTime || (!bestResult.isExact && isExact))) {
+            bestResult.startTime = startTime;
+            bestResult.isExact = isExact || !!bi.start_timestamp;
+            bestResult.startTimestamp = candidateTime ? new Date(startTime || candidateTime).toISOString() : new Date(startTime).toISOString();
+            bestResult.uptimeSeconds = Math.max(0, Math.floor((Date.now() - startTime) / 1000));
+          }
+          if ((!bestResult.viewers || bestResult.viewers === 0) && concurrentV > 0) bestResult.viewers = concurrentV;
+          if ((!bestResult.likes || bestResult.likes === 0) && biLikes > 0) bestResult.likes = biLikes;
+          if (!bestResult.title && bi.title) bestResult.title = bi.title;
+          if (!bestResult.author && (bi.author || bi.channel?.name)) bestResult.author = bi.author || bi.channel?.name;
+          return bestResult;
+        } else if (startTime || isLive) {
+          const uptimeSeconds = (isLive && startTime) ? Math.max(0, Math.floor((Date.now() - startTime) / 1000)) : null;
+          return {
+            success: true,
+            isLive,
+            startTime: isLive ? startTime : null,
+            isExact: Boolean(isLive && startTime && (isExact || !!bi.start_timestamp)),
+            startTimestamp: isLive ? (candidateTime ? new Date(startTime || candidateTime).toISOString() : (startTime ? new Date(startTime).toISOString() : null)) : null,
+            uptimeSeconds,
+            viewers: isLive ? concurrentV : 0,
+            likes: biLikes,
+            title: bi.title || '',
+            author: bi.author || bi.channel?.name || '',
+            isShorts: !!(bi.is_shorts || (bi.embed?.width && bi.embed?.height && bi.embed.height > bi.embed.width))
+          };
+        }
+      }
+    } catch (err: any) {
+      console.warn('[Live-Info API] youtubei.js getBasicInfo notice:', err.message);
+    }
+  }
+
+  if (bestResult) {
+    return bestResult;
   }
 
   // 3. Tertiary: InnerTube REST POST with multiple client contexts (WEB_EMBEDDED_PLAYER, WEB, TVHTML5)

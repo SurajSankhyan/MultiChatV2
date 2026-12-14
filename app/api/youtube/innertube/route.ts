@@ -403,10 +403,11 @@ export async function POST(request: Request) {
           }
 
           const isLive = Boolean(bi.is_live === true && !bi.is_ended && !bi.actual_end_time);
+          // Only read genuine concurrent_viewers (avoid cumulative bi.view_count which inflates live viewer metrics)
           const viewers = isLive ? (
             typeof bi.concurrent_viewers === 'number' && bi.concurrent_viewers > 0
               ? bi.concurrent_viewers
-              : (parseInt(bi.concurrent_viewers, 10) || (typeof bi.view_count === 'number' && bi.view_count > 0 ? bi.view_count : (parseInt(bi.view_count, 10) || 0)))
+              : (parseInt(bi.concurrent_viewers, 10) || 0)
           ) : 0;
           const likes = typeof bi.like_count === 'number' ? bi.like_count : (parseInt(bi.like_count, 10) || 0);
           const title = bi.title || '';

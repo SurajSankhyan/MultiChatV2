@@ -250,17 +250,19 @@ export class YoutubeChatClient {
       console.warn('Direct HTML scraper fetch failed:', err.message);
     }
 
-    // Direct fetch fallback
-    try {
-      const res = await fetchTimeout(url);
-      if (res.ok) {
-        const text = await res.text();
-        if (isValidYoutubeHtml(text)) {
-          return text;
+    // Direct fetch fallback (skip youtube.com URLs which always fail CORS in browser)
+    if (!url.includes('youtube.com')) {
+      try {
+        const res = await fetchTimeout(url);
+        if (res.ok) {
+          const text = await res.text();
+          if (isValidYoutubeHtml(text)) {
+            return text;
+          }
         }
+      } catch (err) {
+        lastError = err;
       }
-    } catch (err) {
-      lastError = err;
     }
 
     throw lastError || new Error('Direct HTML scraper failed to load page');
@@ -330,9 +332,10 @@ export class YoutubeChatClient {
           }
         }
       }
-      const rawViewers = liveDetails?.concurrentViewers || liveDetails?.viewerCount || (json.videoDetails?.isLive ? json.videoDetails?.viewCount : null);
+      // Strictly use concurrent viewers (never cumulative videoDetails.viewCount)
+      const rawViewers = liveDetails?.concurrentViewers || liveDetails?.viewerCount || null;
       const viewers = (liveDetails?.isLiveNow === true || json.videoDetails?.isLive) 
-        ? (parseInt(rawViewers, 10) || null)
+        ? (rawViewers ? (parseInt(rawViewers, 10) || null) : null)
         : null; 
       const rawLikes = json.videoDetails?.likeCount;
       const likes = rawLikes ? (parseInt(rawLikes, 10) || null) : null;
@@ -527,6 +530,10 @@ export class YoutubeChatClient {
   // Resolves the YouTube channel display name from InnerTube browse endpoint with HTML scraper fallback
   async resolveChannelName(channelId) {
     if (!channelId) return null;
+    // Skip raw 11-char video IDs passed accidentally instead of UC... channel IDs or @handles
+    if (/^[a-zA-Z0-9_-]{11}$/.test(channelId) && !channelId.startsWith('@')) {
+      return null;
+    }
 
     // 1. Check cache first
     if (YOUTUBE_NAME_CACHE.has(channelId)) {
@@ -734,20 +741,31 @@ export class YoutubeChatClient {
       }
     }
 
+    const primaryInfo = dataJson?.contents?.twoColumnWatchNextResults?.results?.results?.contents
+      ?.find(c => c.videoPrimaryInfoRenderer)?.videoPrimaryInfoRenderer;
+
     // Extract concurrent viewers from html (ONLY if isLive)
     if (isLive) {
-      // 1. Try from parsed playerJson if present
+      // 1. Strict concurrent viewers from playerJson microformat (never cumulative videoDetails.viewCount)
       if (playerJson) {
         const mf = playerJson.microformat?.playerMicroformatRenderer;
         const liveDetails = mf?.liveBroadcastDetails;
-        const candidateViewers = liveDetails?.concurrentViewers || liveDetails?.viewerCount || (playerJson.videoDetails?.isLive ? playerJson.videoDetails?.viewCount : null);
+        const candidateViewers = liveDetails?.concurrentViewers || liveDetails?.viewerCount || null;
         if (candidateViewers) {
           const parsedV = parseInt(candidateViewers, 10);
           if (!isNaN(parsedV) && parsedV > 0) viewers = parsedV;
         }
       }
 
-      // 2. Direct regex for "concurrentViewers" or "originalViewCount" in html
+      // 2. Live concurrent viewers from ytInitialData videoViewCountRenderer ("originalViewCount" / "watching now")
+      if (!viewers && primaryInfo?.viewCount?.videoViewCountRenderer) {
+        const vvr = primaryInfo.viewCount.videoViewCountRenderer;
+        const vText = vvr.originalViewCount || vvr.extraShortViewCount?.simpleText || vvr.viewCount?.simpleText || vvr.viewCount?.runs?.map(r => r.text).join('') || '';
+        const parsedV = parseViewerCountString(String(vText));
+        if (parsedV > 0) viewers = parsedV;
+      }
+
+      // 3. Direct regex for "concurrentViewers" or "originalViewCount" in html
       if (!viewers) {
         const directMatch = html.match(/"concurrentViewers"\s*:\s*"?(\d+)"?/i) ||
                             html.match(/"originalViewCount"\s*:\s*"?(\d+)"?/i);
@@ -757,9 +775,9 @@ export class YoutubeChatClient {
         }
       }
 
-      // 3. Try "viewCountText" / "shortViewCountText" in html
+      // 4. Try "viewCountText" / "shortViewCountText" in html
       if (!viewers) {
-        const textBlocks = ['"shortViewCountText"', '"viewCountText"', '"viewCount"'];
+        const textBlocks = ['"shortViewCountText"', '"viewCountText"'];
         for (const block of textBlocks) {
           const idx = html.indexOf(block);
           if (idx !== -1) {
@@ -776,7 +794,7 @@ export class YoutubeChatClient {
         }
       }
 
-      // 4. Try regex matching watching pattern across languages
+      // 5. Try regex matching watching pattern across languages
       if (!viewers) {
         const watchingMatch = html.match(/([0-9.,\s\u00A0KMBkmb]+)\s*(?:watching|watching\s+now|waiting|en\s+direct|en\s+vivo|spectateurs|zuschauer|espectadores|लोग\s+देख\s+रहे\s+हैं|視聴中)/i);
         if (watchingMatch && watchingMatch[1]) {
@@ -819,29 +837,40 @@ export class YoutubeChatClient {
        }
     }
 
-    // Check aspect ratio for Shorts
-    if (playerJson && playerJson.streamingData) {
-      isShorts = playerJson.microformat?.playerMicroformatRenderer?.isShortsEligible || false;
-      if (!isShorts) {
-        const formats = playerJson.streamingData.adaptiveFormats || playerJson.streamingData.formats || [];
-        for (const format of formats) {
-          if (format && format.width && format.height) {
-            if (format.height > format.width) {
-              isShorts = true;
-              break;
-            }
+    // Fallback for startTime via relative dateText ("Started streaming 58 minutes ago") when playerJson is bot-gated
+    if (!startTime && isLive && primaryInfo?.dateText) {
+      const dtStr = (primaryInfo.dateText.simpleText || primaryInfo.dateText.runs?.map(r => r.text).join('') || '').replace(/[\u00A0\u202F]/g, ' ').trim();
+      const relMatch = dtStr.match(/(?:started\s+streaming|streamed\s+live|started)\s+(?:(\d+(?:[.,]\d+)?)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)\s+ago|just\s+now|moments?\s+ago)/i);
+      if (relMatch) {
+        if (/just\s+now|moments?\s+ago/i.test(relMatch[0])) {
+          startTime = Date.now();
+          isExact = false;
+        } else {
+          const num = parseFloat((relMatch[1] || '0').replace(/,/g, ''));
+          const unit = (relMatch[2] || '').toLowerCase();
+          let multMs = 0;
+          if (unit.startsWith('sec')) multMs = 1000;
+          else if (unit.startsWith('min')) multMs = 60 * 1000;
+          else if (unit.startsWith('h')) multMs = 3600 * 1000;
+          else if (unit.startsWith('d')) multMs = 86400 * 1000;
+          if (!isNaN(num) && multMs > 0) {
+            startTime = Math.max(1000, Date.now() - Math.round(num * multMs));
+            isExact = false;
           }
         }
       }
     }
-    if (!isShorts && html) {
-      isShorts = html.includes('"isShortsEligible":true');
-        if (!isShorts) {
-          const formatMatches = [...html.matchAll(/"width"\s*:\s*(\d+)\s*,\s*"height"\s*:\s*(\d+)[^}]*?(?:"qualityLabel"|"fps")/g)];
-          for (const m of formatMatches) {
-          const w = parseInt(m[1], 10);
-          const h = parseInt(m[2], 10);
-          if (w > 0 && h > 0 && h > w) {
+
+    // Check aspect ratio for Shorts strictly from THIS video's canonical URL or playerJson (never scan sidebar recommendations)
+    isShorts = /<link\s+rel="canonical"\s+href="[^"]*\/shorts\//i.test(html);
+    if (playerJson) {
+      if (playerJson.microformat?.playerMicroformatRenderer?.isShortsEligible) {
+        isShorts = true;
+      }
+      if (!isShorts && playerJson.streamingData) {
+        const formats = playerJson.streamingData.adaptiveFormats || playerJson.streamingData.formats || [];
+        for (const format of formats) {
+          if (format && format.width && format.height && format.height > format.width) {
             isShorts = true;
             break;
           }
@@ -850,47 +879,37 @@ export class YoutubeChatClient {
     }
 
     // Parse likes from ytInitialData
-    if (dataJson && dataJson.contents) {
+    if (primaryInfo?.videoActions?.menuRenderer?.topLevelButtons) {
       try {
-        const results = dataJson.contents.twoColumnWatchNextResults?.results?.results?.contents;
-        if (results) {
-          const videoPrimaryInfo = results.find(c => c.videoPrimaryInfoRenderer)?.videoPrimaryInfoRenderer;
-          if (videoPrimaryInfo && videoPrimaryInfo.videoActions) {
-            const actions = videoPrimaryInfo.videoActions.menuRenderer?.topLevelButtons;
-            if (actions) {
-              const likeBtn = actions.find(a => a.segmentedLikeDislikeButtonViewModel)?.segmentedLikeDislikeButtonViewModel?.likeButtonViewModel?.likeButtonViewModel?.toggleButtonViewModel?.toggleButtonViewModel?.defaultButtonViewModel?.buttonViewModel;
-              if (likeBtn && likeBtn.title) {
-                const titleStr = likeBtn.title.toLowerCase().replace(/,/g, '');
-                if (titleStr.includes('k')) {
-                  likes = Math.round(parseFloat(titleStr.replace(/[^0-9.]/g, '')) * 1000);
-                } else if (titleStr.includes('m')) {
-                  likes = Math.round(parseFloat(titleStr.replace(/[^0-9.]/g, '')) * 1000000);
-                } else {
-                  likes = parseInt(titleStr.replace(/[^0-9]/g, ''), 10) || 0;
-                }
-              }
-            }
-          }
+        const actions = primaryInfo.videoActions.menuRenderer.topLevelButtons;
+        const likeBtn = actions.find(a => a.segmentedLikeDislikeButtonViewModel)?.segmentedLikeDislikeButtonViewModel?.likeButtonViewModel?.likeButtonViewModel?.toggleButtonViewModel?.toggleButtonViewModel?.defaultButtonViewModel?.buttonViewModel;
+        const accText = likeBtn?.accessibilityText || '';
+        const accMatch = typeof accText === 'string' && accText.match(/along\s+with\s+([0-9.,\s\u00A0KMBkmb]+)\s+other/i);
+        if (accMatch && accMatch[1]) {
+          likes = parseViewerCountString(accMatch[1]) || 0;
         }
-      } catch(e) {}
+        if (!likes && likeBtn?.title) {
+          likes = parseViewerCountString(String(likeBtn.title)) || 0;
+        }
+      } catch (e) {}
     }
 
     // Fallback for likes if not found
     if (!likes) {
+      const accRaw = html.match(/"accessibilityText"\s*:\s*"like\s+this\s+video\s+along\s+with\s+([0-9.,\s\u00A0KMBkmb]+)\s+other/i);
+      if (accRaw && accRaw[1]) {
+        likes = parseViewerCountString(accRaw[1]) || 0;
+      }
+    }
+    if (!likes) {
       const countMatch = html.match(/"likeCount"\s*:\s*"([0-9.,KMBkmb]+)"/i) || html.match(/"likeCount"\s*:\s*([0-9]+)/i);
       if (countMatch && countMatch[1]) {
-        const text = String(countMatch[1]).toLowerCase().replace(/,/g, '');
-        if (text.includes('k')) likes = Math.round(parseFloat(text.replace(/[^0-9.]/g, '')) * 1000);
-        else if (text.includes('m')) likes = Math.round(parseFloat(text.replace(/[^0-9.]/g, '')) * 1000000);
-        else likes = parseInt(text.replace(/[^0-9]/g, ''), 10) || 0;
+        likes = parseViewerCountString(String(countMatch[1])) || 0;
       } else {
-        const labelMatch = html.match(/"label"\s*:\s*"([0-9.,KMBkmb]+)\s+likes?"/i) || 
-                           html.match(/"accessibilityData"\s*:\s*\{"label"\s*:\s*"([0-9.,KMBkmb]+)\s+likes?"\}/i);
+        const labelMatch = html.match(/"label"\s*:\s*"([0-9.,\s\u00A0KMBkmb]+)\s+likes?"/i) || 
+                           html.match(/"accessibilityData"\s*:\s*\{"label"\s*:\s*"([0-9.,\s\u00A0KMBkmb]+)\s+likes?"\}/i);
         if (labelMatch && labelMatch[1]) {
-          const text = labelMatch[1].toLowerCase().replace(/,/g, '');
-          if (text.includes('k')) likes = Math.round(parseFloat(text.replace(/[^0-9.]/g, '')) * 1000);
-          else if (text.includes('m')) likes = Math.round(parseFloat(text.replace(/[^0-9.]/g, '')) * 1000000);
-          else likes = parseInt(text.replace(/[^0-9]/g, ''), 10) || 0;
+          likes = parseViewerCountString(labelMatch[1]) || 0;
         }
       }
     }
@@ -1307,6 +1326,7 @@ export class YoutubeChatClient {
         }
 
         videoId = this.extractLiveVideoId(pageHtml, trimmedName);
+        let usedStreamsBrowseGrid = false;
 
         // Cloud IP fallback: if /live returned a bot-gated page, check /streams Live tab
         if (!videoId && liveUrl.endsWith('/live')) {
@@ -1317,6 +1337,7 @@ export class YoutubeChatClient {
             if (streamVid) {
               videoId = streamVid;
               pageHtml = streamsHtml;
+              usedStreamsBrowseGrid = true;
             }
           } catch (e) {}
         }
@@ -1333,8 +1354,8 @@ export class YoutubeChatClient {
           return;
         }
 
-        // Extract live stream metadata if present in HTML
-        if (pageHtml) {
+        // Only extract watch metadata if pageHtml is actually the target video's watch page (never parse random items from /streams grid)
+        if (pageHtml && !usedStreamsBrowseGrid) {
           const meta = this.parseMetadataFromHtml(pageHtml);
           if (meta) {
             localStartTime = meta.startTime;
@@ -1437,12 +1458,12 @@ export class YoutubeChatClient {
         apiKey = 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8';
       }
 
-      // Resolve exact live stream start time and metrics via InnerTube Player API
-      if ((!localStartTime || !isExactStartTime || !localViewers || localViewers === 0) && videoId) {
+      // Resolve exact live stream start time and metrics via Live-Info / InnerTube API
+      if ((!localStartTime || !isExactStartTime || !localViewers || localViewers === 0 || !localLikes || localLikes === 0) && videoId) {
         try {
           const pMeta = await this.fetchPlayerMetadata(videoId, apiKey);
           if (pMeta) {
-            if (pMeta.startTime && !localStartTime) {
+            if (pMeta.startTime && (!localStartTime || (!isExactStartTime && pMeta.isExact))) {
               localStartTime = pMeta.startTime;
               isExactStartTime = !!pMeta.isExact;
             }
@@ -1606,13 +1627,13 @@ export class YoutubeChatClient {
                 return;
               }
 
-              if (pMeta.startTime && !pollInstance.startTimestamp) {
+              if (pMeta.startTime && (!pollInstance.startTimestamp || (!pollInstance.isExactStartTime && pMeta.isExact))) {
                 pollInstance.startTimestamp = pMeta.startTime;
                 pollInstance.isExactStartTime = !!pMeta.isExact;
               }
               if (pMeta.isShorts) pollInstance.isShorts = true;
-              if (pMeta.viewers !== null && pMeta.viewers !== undefined && pMeta.viewers >= 0) pollInstance.viewers = pMeta.viewers;
-              if (pMeta.likes !== null && pMeta.likes !== undefined && pMeta.likes >= 0) pollInstance.likes = pMeta.likes;
+              if (pMeta.viewers !== null && pMeta.viewers !== undefined && (pMeta.viewers > 0 || pollInstance.viewers === null || pollInstance.viewers === undefined)) pollInstance.viewers = pMeta.viewers;
+              if (pMeta.likes !== null && pMeta.likes !== undefined && (pMeta.likes > 0 || !pollInstance.likes)) pollInstance.likes = pMeta.likes;
 
               this.onStatus(pollKey, 'connected', { 
                 startTime: pollInstance.startTimestamp,
