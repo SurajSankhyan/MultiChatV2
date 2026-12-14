@@ -455,9 +455,13 @@ export class YoutubeChatClient {
   // Resolves the exact live stream broadcast start timestamp using an off-screen YouTube player bridge
   resolveLiveStartTimeViaIFrame(videoId) {
     if (typeof window === 'undefined' || !videoId) return Promise.resolve(null);
+    const mountTarget = document.body || document.documentElement;
+    if (!mountTarget) return Promise.resolve(null);
 
     return new Promise((resolve) => {
       let resolved = false;
+      let handshakeDone = false;
+      const widgetId = `mc_yt_${videoId}_${Math.random().toString(36).slice(2, 8)}`;
       const iframe = document.createElement('iframe');
       iframe.style.position = 'fixed';
       iframe.style.bottom = '0px';
@@ -470,9 +474,17 @@ export class YoutubeChatClient {
       iframe.setAttribute('tabindex', '-1');
       iframe.setAttribute('aria-hidden', 'true');
       iframe.setAttribute('allow', 'autoplay; encrypted-media');
-      iframe.src = `https://www.youtube.com/embed/${videoId}?enablejsapi=1&autoplay=1&mute=1&playsinline=1&controls=0&origin=${encodeURIComponent(window.location.origin)}`;
+      iframe.src = `https://www.youtube.com/embed/${videoId}?enablejsapi=1&autoplay=1&mute=1&playsinline=1&controls=0&widgetid=${encodeURIComponent(widgetId)}&origin=${encodeURIComponent(window.location.origin)}`;
 
       let pollInterval = null;
+
+      const sendListening = () => {
+        try {
+          if (iframe.contentWindow) {
+            iframe.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: widgetId, channel: 'widget' }), '*');
+          }
+        } catch (e) {}
+      };
 
       const cleanup = () => {
         if (resolved) return;
@@ -488,43 +500,79 @@ export class YoutubeChatClient {
       };
 
       const messageHandler = (e) => {
+        if (e.source !== iframe.contentWindow) return;
         try {
           const data = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
-          if (data) {
-            // Check direct live broadcast details from playerResponse if provided by IFrame API
-            const liveDetails = data.info?.playerResponse?.microformat?.playerMicroformatRenderer?.liveBroadcastDetails;
-            const candTime = liveDetails?.actualStartTime || liveDetails?.startTimestamp;
-            if (candTime) {
-              const parsed = Date.parse(candTime);
-              if (!isNaN(parsed) && parsed > 0 && parsed <= Date.now() + 60000) {
-                cleanup();
-                resolve(parsed);
-                return;
-              }
+          if (!data) return;
+
+          if (data.event === 'onReady' || data.event === 'initialDelivery' || data.event === 'infoDelivery') {
+            if (!handshakeDone) {
+              handshakeDone = true;
+              sendListening();
+            }
+          }
+
+          if (data.event === 'onError') {
+            cleanup();
+            resolve(null);
+            return;
+          }
+
+          const info = data.info;
+          if (!info) return;
+
+          // 1. Check direct live broadcast details if provided
+          const liveDetails = info.playerResponse?.microformat?.playerMicroformatRenderer?.liveBroadcastDetails;
+          const candTime = liveDetails?.actualStartTime || liveDetails?.startTimestamp;
+          if (candTime) {
+            const parsed = Date.parse(candTime);
+            if (!isNaN(parsed) && parsed > 0 && parsed <= Date.now() + 60000) {
+              cleanup();
+              resolve(parsed);
+              return;
+            }
+          }
+
+          // 2. Skip if an ad or non-matching/non-live video is playing
+          const vd = info.videoData;
+          if (vd?.video_id && vd.video_id !== videoId) return;
+          if (vd && vd.isLive === false) return;
+
+          // 3. Compute exact broadcast start from YouTube ingest clock vs media offset (progressState / mediaReferenceTime)
+          const ps = info.progressState;
+          const ingestionTime = Number(ps?.ingestionTime ?? info.mediaReferenceTime ?? 0);
+          const current = Number(ps?.current ?? info.currentTime ?? 0);
+
+          if (ingestionTime > 1000000000 && current > 0 && current < 86400 * 365 * 5) {
+            const startMs = Math.round((ingestionTime - current) * 1000);
+            if (startMs > 1000000000000 && startMs <= Date.now() + 60000) {
+              cleanup();
+              resolve(startMs);
+              return;
             }
           }
         } catch (err) {}
       };
 
       iframe.onload = () => {
+        sendListening();
         pollInterval = setInterval(() => {
-          try {
-            if (iframe.contentWindow) {
-              iframe.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), '*');
-              iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'getCurrentTime', args: [] }), '*');
-              iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'getDuration', args: [] }), '*');
-            }
-          } catch (e) {}
-        }, 250);
+          if (!handshakeDone) {
+            sendListening();
+          } else {
+            clearInterval(pollInterval);
+            pollInterval = null;
+          }
+        }, 300);
       };
 
       const timeout = setTimeout(() => {
         cleanup();
         resolve(null);
-      }, 5000);
+      }, 12000);
 
       window.addEventListener('message', messageHandler);
-      document.body.appendChild(iframe);
+      mountTarget.appendChild(iframe);
     });
   }
 
@@ -1580,10 +1628,16 @@ export class YoutubeChatClient {
         displayName: resolvedDisplayName
       });
 
-      // If start timestamp is still missing, trigger background iframe bridge resolution
-      if (!pollInstance.startTimestamp && videoId) {
+      // If start timestamp is missing or only an approximate relative string ("4 hours ago"), resolve exact start time via off-screen player
+      if ((!pollInstance.startTimestamp || !pollInstance.isExactStartTime) && videoId) {
         this.resolveLiveStartTimeViaIFrame(videoId).then(iStartTime => {
-          if (iStartTime && !pollInstance.startTimestamp && this.activePolls.has(pollKey)) {
+          if (iStartTime && (!pollInstance.startTimestamp || !pollInstance.isExactStartTime) && this.activePolls.has(pollKey)) {
+            const approxAgeMs = pollInstance.startTimestamp ? (Date.now() - pollInstance.startTimestamp) : 0;
+            const exactAgeMs = Date.now() - iStartTime;
+            // Guard against transient embed pre-roll ads reporting <2m elapsed on a >2h stream
+            if (approxAgeMs > 2 * 3600 * 1000 && exactAgeMs < 120000) {
+              return;
+            }
             pollInstance.startTimestamp = iStartTime;
             pollInstance.isExactStartTime = true;
             try {
