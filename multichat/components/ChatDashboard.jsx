@@ -475,6 +475,7 @@ export default function ChatDashboard({
       return {};
     }
   });
+  const [streamVideoIds, setStreamVideoIds] = useState({});
   const [resolvedStreamerNames, setResolvedStreamerNames] = useState({});
 
   // 1. Fetch channel database mappings on mount to populate display names (e.g. "@duplicatebunnysank9" -> "Duplicate Bunny Sank")
@@ -560,11 +561,39 @@ export default function ChatDashboard({
       case 'kick':
         return `https://kick.com/${cleanName}`;
       case 'youtube':
-      case 'youtube_shorts':
+      case 'youtube_shorts': {
+        const rawInput = (ch.name || '').trim();
+        let resolvedVid = null;
+        // 1. Direct video URL or 11-char videoId (never prepend '@' to a video ID)
+        if (!rawInput.startsWith('@') && !/^uc[a-zA-Z0-9_-]{22}$/i.test(cleanName)) {
+          if (/^[a-zA-Z0-9_-]{11}$/.test(cleanName)) {
+            resolvedVid = cleanName;
+          } else {
+            const urlMatch = rawInput.match(/(?:[?&]v=|youtu\.be\/|\/live\/|\/shorts\/|\/embed\/)([a-zA-Z0-9_-]{11})/);
+            if (urlMatch && urlMatch[1]) {
+              resolvedVid = urlMatch[1];
+            }
+          }
+        }
+        // 2. Otherwise check active live videoId resolved for this channel
+        if (!resolvedVid) {
+          const lowerClean = cleanName.toLowerCase();
+          resolvedVid = ch.videoId ||
+            streamVideoIds[`youtube_${rawInput}`] ||
+            streamVideoIds[`youtube_${cleanName}`] ||
+            streamVideoIds[`youtube_@${cleanName}`] ||
+            streamVideoIds[`youtube_${lowerClean}`] ||
+            streamVideoIds[`youtube_@${lowerClean}`] ||
+            null;
+        }
+        if (resolvedVid) {
+          return `https://www.youtube.com/watch?v=${resolvedVid}`;
+        }
         if (ch.channelId && ch.channelId.startsWith('UC')) {
           return `https://www.youtube.com/channel/${ch.channelId}`;
         }
         return `https://www.youtube.com/@${cleanName}`;
+      }
       case 'twitch':
         return `https://www.twitch.tv/${cleanName}`;
       case 'tiktok':
@@ -2155,6 +2184,18 @@ export default function ChatDashboard({
             return next;
           });
         }
+        if (metadata && metadata.videoId) {
+          setStreamVideoIds(prev => ({
+            ...prev,
+            [`${platform}_${ch}`]: metadata.videoId,
+            [`${platform}_${rawClean}`]: metadata.videoId,
+            [`${platform}_${atClean}`]: metadata.videoId,
+            [`${platform}_${justClean}`]: metadata.videoId,
+            [`${platform}_${lowerCh}`]: metadata.videoId,
+            [`${platform}_${lowerRaw}`]: metadata.videoId,
+            [`${platform}_${lowerAt}`]: metadata.videoId
+          }));
+        }
         if (metadata && metadata.isShorts !== undefined) {
           setYoutubeShortsChannels(prev => {
             const next = new Set(prev);
@@ -2227,6 +2268,17 @@ export default function ChatDashboard({
         });
 
         if (platform === 'youtube') {
+          setStreamVideoIds(prev => {
+            const next = { ...prev };
+            delete next[`${platform}_${ch}`];
+            delete next[`${platform}_${rawClean}`];
+            delete next[`${platform}_${atClean}`];
+            delete next[`${platform}_${justClean}`];
+            delete next[`${platform}_${lowerCh}`];
+            delete next[`${platform}_${lowerRaw}`];
+            delete next[`${platform}_${lowerAt}`];
+            return next;
+          });
           setYoutubeShortsChannels(prev => {
             const next = new Set(prev);
             next.delete(ch);
@@ -3874,6 +3926,10 @@ export default function ChatDashboard({
   // windowEnd = null  →  live mode: always show the last 200 messages (newest at bottom)
   // windowEnd = N      →  history mode: show messages[N-200 .. N], frozen while user reads
   const [windowEnd, setWindowEnd] = useState(null);
+
+  useEffect(() => {
+    setWindowEnd(null);
+  }, [activeTab]);
 
   // Offset windowEnd when messages array shifts from the front to prevent scroll jumps
   const prevMessagesRef = useRef([]);

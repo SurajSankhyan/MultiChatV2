@@ -153,6 +153,7 @@ export class YoutubeChatClient {
     this.onNameResolved = onNameResolvedCallback;
     this.onMessageDeleted = onMessageDeletedCallback;
     this.activePolls = new Map(); // channelName -> { intervalId, videoId, apiKey, continuationToken }
+    this.pendingJoins = new Map(); // pollKey -> { chatMode, aborted }
     this.recentGiftPurchases = new Map(); // Global deduplication for YouTube gift memberships
     
     // Direct HTML scraper fallback only (no third-party proxy URLs)
@@ -1279,6 +1280,14 @@ export class YoutubeChatClient {
     const pollKey = trimmedName.toLowerCase().replace(/^@+/, '').trim();
     let existingSeenIds = new Set();
 
+    if (this.pendingJoins?.has(pollKey)) {
+      const pending = this.pendingJoins.get(pollKey);
+      if (pending && pending.chatMode === chatMode && !pending.aborted) {
+        return;
+      }
+      if (pending) pending.aborted = true;
+    }
+
     if (this.activePolls.has(pollKey)) {
       const active = this.activePolls.get(pollKey);
       
@@ -1294,6 +1303,9 @@ export class YoutubeChatClient {
         existingSeenIds = active.seenIds;
       }
     }
+
+    const joinToken = { chatMode, aborted: false };
+    this.pendingJoins.set(pollKey, joinToken);
 
     this.onStatus(pollKey, 'connecting');
 
@@ -1546,6 +1558,9 @@ export class YoutubeChatClient {
         }
       };
 
+      if (joinToken.aborted) {
+        return;
+      }
       this.activePolls.set(pollKey, pollInstance);
       this.onStatus(pollKey, 'connected', { 
         startTime: pollInstance.startTimestamp,
@@ -1553,6 +1568,7 @@ export class YoutubeChatClient {
         viewers: pollInstance.viewers,
         likes: pollInstance.likes,
         isShorts,
+        videoId: pollInstance.videoId,
         displayName: resolvedDisplayName
       });
 
@@ -1573,6 +1589,7 @@ export class YoutubeChatClient {
               viewers: pollInstance.viewers,
               likes: pollInstance.likes,
               isShorts: pollInstance.isShorts,
+              videoId: pollInstance.videoId,
               displayName: resolvedDisplayName
             });
           }
@@ -1641,6 +1658,7 @@ export class YoutubeChatClient {
                 viewers: pollInstance.viewers,
                 likes: pollInstance.likes,
                 isShorts: pollInstance.isShorts,
+                videoId: pollInstance.videoId,
                 displayName: pollInstance.displayName || pollInstance.trimmedName.replace('@', '')
               });
             }
@@ -1677,6 +1695,7 @@ export class YoutubeChatClient {
                 viewers: pollInstance.viewers,
                 likes: pollInstance.likes,
                 isShorts: pollInstance.isShorts,
+                videoId: pollInstance.videoId,
                 displayName: pollInstance.displayName || pollInstance.trimmedName.replace('@', '')
               });
             }
@@ -1687,11 +1706,19 @@ export class YoutubeChatClient {
     } catch (err) {
       console.error(`Failed to join YouTube stream "${trimmedName}":`, err);
       this.onStatus(pollKey, 'disconnected');
+    } finally {
+      if (this.pendingJoins?.get(pollKey) === joinToken) {
+        this.pendingJoins.delete(pollKey);
+      }
     }
   }
 
   leave(channelName, { emitDisconnected = true } = {}) {
     const pollKey = (channelName || '').toLowerCase().replace(/^@+/, '').trim();
+    if (this.pendingJoins?.has(pollKey)) {
+      this.pendingJoins.get(pollKey).aborted = true;
+      this.pendingJoins.delete(pollKey);
+    }
     const poll = this.activePolls.get(pollKey);
     if (poll) {
       if (poll.timeoutId) clearTimeout(poll.timeoutId);
@@ -1705,6 +1732,10 @@ export class YoutubeChatClient {
   }
 
   disconnect() {
+    if (this.pendingJoins) {
+      this.pendingJoins.forEach(p => { p.aborted = true; });
+      this.pendingJoins.clear();
+    }
     this.activePolls.forEach(poll => {
       if (poll.timeoutId) clearTimeout(poll.timeoutId);
       if (poll.viewerIntervalId) clearInterval(poll.viewerIntervalId);

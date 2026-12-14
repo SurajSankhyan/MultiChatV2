@@ -1925,8 +1925,10 @@ export default function ChatFeed({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages.length, firstMsgId]);
 
-  // Scroll to bottom when switching tabs
+  // Scroll to bottom and re-engage live mode when switching tabs
   useEffect(() => {
+    setIsLockedSync(true);
+    setUnreadCount(0);
     scrollToBottom();
   }, [activeTab]);
 
@@ -2872,7 +2874,7 @@ export default function ChatFeed({
                     <div className="empty-feed-platforms">
                       {activeChannels.filter(ch => ch.enabled).slice(0, 5).map(ch => (
                         <span key={ch.id} className="empty-feed-platform-pill">
-                          <PlatformLogo platform={ch.platform} size={13} />
+                          <PlatformLogo platform={ch.platform} isShorts={!!ch.isShorts} size={13} />
                           <span>{ch.displayName || ch.name}</span>
                         </span>
                       ))}
