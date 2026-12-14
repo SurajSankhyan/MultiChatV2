@@ -5,13 +5,50 @@ export const AUTH_SUPABASE_ANON_KEY =
   process.env.NEXT_PUBLIC_AUTH_SUPABASE_ANON_KEY ||
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ3d2R6a2h0bmFlcGFtc2ZpdmRzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI4MzUxNjMsImV4cCI6MjA5ODQxMTE2M30.60vipeZzzdplww-8fuRD_LYvQ-2oawfNm-kx2ur3So0';
 
-export const MULTICHAT_SUPABASE_URL =
-  process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://ashezgjtjmtdchkrcuyx.supabase.co';
+const DEFAULT_MULTICHAT_SUPABASE_URL = 'https://ashezgjtjmtdchkrcuyx.supabase.co';
+const DEFAULT_MULTICHAT_SUPABASE_KEY = 'sb_publishable_HO6j15QFTlTh92Tpn9PzSQ_rTQKVwN8';
 
-export const MULTICHAT_SUPABASE_KEY =
+function normalizeOrigin(url: string): string {
+  return url.trim().replace(/\/+$/, '').toLowerCase();
+}
+
+function getJwtRef(token: string): string | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length < 2) return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+    const parsed = JSON.parse(atob(padded)) as { ref?: string };
+    return parsed?.ref || null;
+  } catch {
+    return null;
+  }
+}
+
+const rawAppUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+const isAppUrlSameAsAuth =
+  !rawAppUrl || normalizeOrigin(rawAppUrl) === normalizeOrigin(AUTH_SUPABASE_URL);
+
+export const MULTICHAT_SUPABASE_URL = isAppUrlSameAsAuth
+  ? DEFAULT_MULTICHAT_SUPABASE_URL
+  : rawAppUrl;
+
+const rawAppKey = (
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  'sb_publishable_HO6j15QFTlTh92Tpn9PzSQ_rTQKVwN8';
+  ''
+).trim();
+const authKeyRef = getJwtRef(AUTH_SUPABASE_ANON_KEY);
+const rawAppKeyRef = rawAppKey ? getJwtRef(rawAppKey) : null;
+const isAppKeyMismatched =
+  isAppUrlSameAsAuth ||
+  !rawAppKey ||
+  rawAppKey === AUTH_SUPABASE_ANON_KEY ||
+  (authKeyRef !== null && rawAppKeyRef === authKeyRef);
+
+export const MULTICHAT_SUPABASE_KEY = isAppKeyMismatched
+  ? DEFAULT_MULTICHAT_SUPABASE_KEY
+  : rawAppKey;
 
 export const MULTICHAT_TOKEN_COOKIE = 'sb_multichat_token';
 export const SWAP_TOKEN_URL = `${MULTICHAT_SUPABASE_URL}/functions/v1/swap-token`;

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, Outfit, Plus_Jakarta_Sans, Changa_One, Poppins } from "next/font/google";
 import "./globals.css";
+import { AUTH_SUPABASE_URL, MULTICHAT_SUPABASE_URL } from "@/utils/supabase/swapToken";
 import { ThemeResetter } from "@/components/layout/ThemeResetter";
 import { PerformanceRuntime } from "@/components/layout/PerformanceRuntime";
 import { GooeyFilter } from "@/components/ui/GooeyToggle";
@@ -63,12 +64,8 @@ const getOrigin = (rawUrl?: string) => {
   }
 };
 
-const authSupabaseOrigin = getOrigin(
-  process.env.NEXT_PUBLIC_AUTH_SUPABASE_URL || 'https://bwwdzkhtnaepamsfivds.supabase.co'
-);
-const supabaseOrigin = getOrigin(
-  process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://ashezgjtjmtdchkrcuyx.supabase.co'
-);
+const authSupabaseOrigin = getOrigin(AUTH_SUPABASE_URL);
+const supabaseOrigin = getOrigin(MULTICHAT_SUPABASE_URL);
 
 const PRE_PAINT_INIT_SCRIPT = `(function(){try{var d=document.documentElement;d.classList.add('dark');if(/(?:^|;\\s*)sb-[^=]+-auth-token=/.test(document.cookie)){d.classList.add('has-session');}var c=document.createElement('canvas');var gl=c.getContext('webgl2',{failIfMajorPerformanceCaveat:true})||c.getContext('webgl',{failIfMajorPerformanceCaveat:true});if(!gl){d.classList.add('no-gpu');return;}var ext=gl.getExtension('WEBGL_debug_renderer_info');if(ext){var r=gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)||'';if(/swiftshader|llvmpipe|softpipe|software rasterizer|microsoft basic render driver/i.test(r)){d.classList.add('no-gpu');}}}catch(e){}})();`;
 

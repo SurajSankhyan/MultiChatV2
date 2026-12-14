@@ -793,8 +793,9 @@ export const refreshMappedProfileFromLiveChat = (profile, recentMessages = [], a
       ...updatedProfile,
       ...latest,
       avatarUrl: latest.avatarUrl || updatedProfile.avatarUrl || null,
-      badges: latest.badges.length > 0 ? latest.badges : updatedProfile.badges,
-      badgeImages: Object.keys(latest.badgeImages || {}).length > 0 ? latest.badgeImages : updatedProfile.badgeImages,
+      badges: Array.isArray(latest.badges) ? latest.badges : [],
+      badgeImages: latest.badgeImages || {},
+      badgeVersions: latest.badgeVersions || {},
       updatedAt: Date.now(),
     };
   } else if (avatarCache) {
@@ -811,12 +812,18 @@ export const refreshMappedProfileFromLiveChat = (profile, recentMessages = [], a
   }
 
   // Persist refreshed metadata back to saved mapping if changed
+  const badgesChanged =
+    JSON.stringify(updatedProfile.badges || []) !== JSON.stringify(profile.badges || []);
   if (
     updatedProfile.avatarUrl !== profile.avatarUrl ||
     updatedProfile.displayName !== profile.displayName ||
     updatedProfile.username !== profile.username ||
     updatedProfile.userId !== profile.userId ||
-    updatedProfile.youtubeRank !== profile.youtubeRank
+    updatedProfile.youtubeRank !== profile.youtubeRank ||
+    updatedProfile.isMember !== profile.isMember ||
+    updatedProfile.isModerator !== profile.isModerator ||
+    updatedProfile.isVerified !== profile.isVerified ||
+    badgesChanged
   ) {
     updatedProfile.channelUrl = updatedProfile.channelUrl || buildViewerChannelUrl(updatedProfile);
     const list = getTipUserMappings();
