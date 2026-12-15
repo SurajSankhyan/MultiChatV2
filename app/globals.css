@@ -569,6 +569,10 @@ input:-webkit-autofill:active {
   top: calc(100% + 8px);
   right: 0;
   min-width: 195px;
+  max-height: calc(100dvh - 76px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   z-index: 130;
   background-color: #0d0d0d;
   border: 1px solid rgba(255, 255, 255, 0.12);
@@ -585,6 +589,7 @@ input:-webkit-autofill:active {
   align-items: center;
   gap: 11px;
   width: 100%;
+  flex-shrink: 0;
   padding: 9px 12px;
   border-radius: 10px;
   font-size: 13px;

@@ -31,9 +31,11 @@ function AuthErrorContent() {
         transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
         className="w-full max-w-md bg-[#0d0d0d] border border-white/[0.12] rounded-2xl p-8 text-center shadow-[0_24px_60px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.08)]"
       >
-        <div className="w-16 h-16 mx-auto mb-5 rounded-2xl bg-red-500/10 border border-red-500/25 flex items-center justify-center">
-          <img src="/warning.svg" alt="Authentication Error" className="w-8 h-8 object-contain" />
-        </div>
+        <img
+          src="/warning.svg"
+          alt="Authentication Error"
+          className="w-12 h-12 mx-auto mb-5 object-contain"
+        />
 
         <h1 className="text-2xl font-extrabold font-outfit text-white tracking-tight mb-2">
           Authentication Failed

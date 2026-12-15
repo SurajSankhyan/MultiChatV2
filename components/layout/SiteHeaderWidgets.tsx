@@ -363,7 +363,7 @@ export function ProfilePillCard({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.96 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="absolute top-[calc(100%+12px)] right-0 w-64 bg-[#0d0d0d] border border-white/[0.12] rounded-xl shadow-[0_24px_60px_rgba(0,0,0,0.98),inset_0_1px_0_rgba(255,255,255,0.08)] z-[130] p-4 origin-top-right"
+            className="absolute top-[calc(100%+12px)] right-0 w-64 max-h-[calc(100dvh-76px)] overflow-y-auto overscroll-contain bg-[#0d0d0d] border border-white/[0.12] rounded-xl shadow-[0_24px_60px_rgba(0,0,0,0.98),inset_0_1px_0_rgba(255,255,255,0.08)] z-[130] p-4 origin-top-right"
           >
             <div className="flex items-center gap-3 pb-3 border-b border-white/10">
               <div className="w-10 h-10 rounded-full overflow-hidden border border-white/15 shrink-0 bg-zinc-900">
