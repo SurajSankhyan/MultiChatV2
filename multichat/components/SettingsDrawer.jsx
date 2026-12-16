@@ -825,7 +825,7 @@ export default function SettingsDrawer({
     ytSuperchatHeaderBg: settings.ytSuperchatHeaderBg || '#1565C0',
     ytSuperchatHeaderColor: settings.ytSuperchatHeaderColor || '#ffffff',
     ytSuperchatBodyBg: settings.ytSuperchatBodyBg || '#1E88E5',
-    ytSuperchatBodyColor: settings.ytSuperchatBodyColor || '#ffffff',
+    ytSuperchatBodyColor: settings.ytSuperchatBodyColor || '#000000',
   });
 
   const overlayRoomKey = React.useMemo(() => {
@@ -945,7 +945,7 @@ export default function SettingsDrawer({
       ytSuperchatHeaderBg: settings.ytSuperchatHeaderBg || '#1565C0',
       ytSuperchatHeaderColor: settings.ytSuperchatHeaderColor || '#ffffff',
       ytSuperchatBodyBg: settings.ytSuperchatBodyBg || '#1E88E5',
-      ytSuperchatBodyColor: settings.ytSuperchatBodyColor || '#ffffff',
+      ytSuperchatBodyColor: settings.ytSuperchatBodyColor || '#000000',
       autoHideSeconds: settings.overlayFadeTime || 12
     };
 
@@ -2581,7 +2581,7 @@ export default function SettingsDrawer({
                     const pHeaderBg = useTiers ? '#E65100' : (settings.ytSuperchatHeaderBg || '#1565C0');
                     const pHeaderColor = useTiers ? '#ffffff' : (settings.ytSuperchatHeaderColor || '#ffffff');
                     const pBodyBg = useTiers ? '#F57C00' : (settings.ytSuperchatBodyBg || '#1E88E5');
-                    const pBodyColor = useTiers ? '#ffffff' : (settings.ytSuperchatBodyColor || '#ffffff');
+                    const pBodyColor = '#000000';
                     return (
                       <motion.button
                         type="button"

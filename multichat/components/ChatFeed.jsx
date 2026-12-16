@@ -628,7 +628,7 @@ const ChatMessageRow = React.memo(({
               </div>
 
               {/* 1. Milestone Celebration (e.g. "Member for 21 months" + "Bunny Squad") */}
-              {(msg.eventDetails?.subType === 'milestone' || msg.eventDetails?.milestoneText || msg.eventDetails?.months || (typeof msg.text === 'string' && /(?:member\s*(?:for|since|\()|[0-9]+\s*(?:months?|years?))/i.test(msg.text))) ? (
+              {msg.eventDetails?.subType !== 'new_member' && (msg.eventDetails?.subType === 'milestone' || msg.eventDetails?.milestoneText || msg.eventDetails?.months || (typeof msg.text === 'string' && /(?:member\s*(?:for|since|\()|[0-9]+\s*(?:months?|years?))/i.test(msg.text))) ? (
                 <>
                   <div 
                     className="membership-milestone-text" 

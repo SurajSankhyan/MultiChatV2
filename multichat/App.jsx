@@ -34,7 +34,7 @@ const DEFAULT_SETTINGS = {
   ytSuperchatHeaderBg: '#1565C0',
   ytSuperchatHeaderColor: '#ffffff',
   ytSuperchatBodyBg: '#1E88E5',
-  ytSuperchatBodyColor: '#ffffff',
+  ytSuperchatBodyColor: '#000000',
   enableTts: false,
   enableSuperchatTts: false,
   ttsIgnoreBots: true,

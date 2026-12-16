@@ -164,6 +164,23 @@ input:-webkit-autofill:active {
   }
 }
 
+@media (min-width: 1240px) {
+  .header-container {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 16px;
+  }
+  .header-container .brand-logo {
+    justify-self: start;
+  }
+  .header-container .header-nav-center {
+    justify-self: center;
+  }
+  .header-container .header-actions {
+    justify-self: end;
+  }
+}
+
 .header-nav-link {
   font-size: 14px;
   font-weight: 600;
@@ -463,21 +480,44 @@ input:-webkit-autofill:active {
   margin-top: 3px;
 }
 
+@media (min-width: 961px) and (max-width: 1120px) {
+  .header-container {
+    padding: 0 18px;
+    gap: 8px;
+  }
+  .header-nav-link {
+    font-size: 13.5px;
+    padding: 7px 10px;
+  }
+  .header-actions {
+    gap: 10px;
+  }
+}
+
 @media (min-width: 768px) and (max-width: 960px) {
   .header-container {
-    padding: 0 14px;
+    padding: 0 12px;
     gap: 6px;
+  }
+  .header-container .brand-logo-img {
+    height: 38px !important;
+    max-width: 120px !important;
+  }
+  .header-nav-center > div {
+    gap: 2px;
   }
   .header-nav-link {
     font-size: 13px;
     padding: 6px 8px;
   }
   .header-actions {
-    gap: 8px;
+    gap: 6px;
   }
-  .profile-card:hover .profile-card-outer,
-  .profile-card.popover-open .profile-card-outer {
-    width: 175px;
+  .header-actions .updates-bell-btn,
+  .header-actions .BugButton,
+  .header-actions .MoreOptionsButton {
+    width: 34px;
+    height: 34px;
   }
 }
 
@@ -867,6 +907,30 @@ input:-webkit-autofill:active {
 .profile-card.popover-open .profile-text-content {
   opacity: 1;
   transform: translateY(0);
+}
+
+@media (min-width: 768px) and (max-width: 960px) {
+  .header-container .profile-card,
+  .header-container .profile-card-outer {
+    height: 40px;
+  }
+  .header-container .profile-card-outer {
+    width: 40px;
+  }
+  .header-container .profile-avatar-wrapper {
+    width: 38px;
+    height: 38px;
+  }
+  .header-container .profile-card:hover .profile-card-outer,
+  .header-container .profile-card.popover-open .profile-card-outer {
+    width: 168px;
+  }
+  .header-container .profile-card:hover .profile-avatar-wrapper,
+  .header-container .profile-card.popover-open .profile-avatar-wrapper {
+    width: 30px;
+    height: 30px;
+    margin: 4px 4px 4px 5px;
+  }
 }
 
 /* ==========================================================================

@@ -2502,7 +2502,7 @@ export class YoutubeChatClient {
           headerBg: this.convertYoutubeColor(renderer.headerBackgroundColor) || '#e62117',
           bodyBg: this.convertYoutubeColor(renderer.bodyBackgroundColor) || '#f44336',
           authorTextColor: this.convertYoutubeColor(renderer.authorNameTextColor) || '#ffffff',
-          contentTextColor: this.convertYoutubeColor(renderer.contentTextColor) || '#ffffff'
+          contentTextColor: '#000000'
         };
       } else if (item.liveChatMembershipItemRenderer || item.liveChatSponsorshipsItemRenderer || item.liveChatMemberItemRenderer) {
         renderer = item.liveChatMembershipItemRenderer || item.liveChatSponsorshipsItemRenderer || item.liveChatMemberItemRenderer;
@@ -2595,7 +2595,7 @@ export class YoutubeChatClient {
           }
         }
 
-        // Comprehensive duration regex for headers
+        // Comprehensive duration regex for headers (never infer milestone from authorBadges on Welcome/purchase cards)
         const combinedHeader = `${primaryText} ${subtextText}`.trim();
         const durationRegex = /(?:Member\s*(?:\(([^)]+)\)|(?:for|since)\s+))?([0-9]+\s*(?:years?|months?|weeks?)(?:[,\s]+[0-9]+\s*(?:months?|days?))?)/i;
         const monthMatch = primaryText.match(durationRegex) ||
@@ -2603,12 +2603,17 @@ export class YoutubeChatClient {
                            combinedHeader.match(durationRegex);
 
         const hasDurationKeywords = /(?:months?|years?|weeks?)/i.test(primaryText) || /(?:months?|years?|weeks?)/i.test(subtextText);
-        let durationStr = (monthMatch ? (monthMatch[2] || monthMatch[1]) : null) || badgeDurationText;
+        const hasExplicitWelcome = /\b(?:welcome|joined|new\s*member)\b/i.test(combinedHeader);
+        const headerHasMemberDuration = /Member\s+(?:for|since)\b/i.test(combinedHeader);
+        const headerDurationStr = monthMatch ? (monthMatch[2] || monthMatch[1]) : null;
 
-        const isMilestone = Boolean(durationStr) ||
-                            /Member (?:for|since|\()/i.test(combinedHeader) ||
-                            (hasDurationKeywords && !/Welcome|Joined|New/i.test(combinedHeader)) ||
-                            (!!userCustomMessage && !/Welcome to/i.test(combinedHeader));
+        const isMilestone = !hasExplicitWelcome && (
+          headerHasMemberDuration ||
+          Boolean(headerDurationStr) ||
+          hasDurationKeywords ||
+          Boolean(userCustomMessage)
+        );
+        const durationStr = isMilestone ? (headerDurationStr || badgeDurationText) : null;
 
         let milestoneDisplay = null;
         let tierDisplay = null;
@@ -2654,7 +2659,7 @@ export class YoutubeChatClient {
 
         eventDetails = {
           subType: isMilestone ? 'milestone' : 'new_member',
-          months: durationStr || (monthMatch ? (monthMatch[2] || monthMatch[1]) : null),
+          months: isMilestone ? durationStr : null,
           tier: tierDisplay || 'Member',
           milestoneText: isMilestone ? milestoneDisplay : null,
           hasUserMessage: !!userCustomMessage,

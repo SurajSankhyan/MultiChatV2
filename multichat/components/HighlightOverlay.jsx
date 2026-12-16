@@ -9,13 +9,13 @@ export const colorForManualAmount = (amount) => {
   if (amount === null || typeof amount === 'undefined') return null;
   const a = Number(amount);
   if (isNaN(a) || a <= 10) return null;
-  if (a > 10 && a < 40) return { bg: '#1E88E5', text: '#ffffff', tier: 'blue' };
-  if (a >= 40 && a < 100) return { bg: '#00E5FF', text: '#111111', tier: 'cyan' };
-  if (a >= 100 && a < 200) return { bg: '#1DE9B6', text: '#111111', tier: 'teal' };
-  if (a >= 200 && a < 400) return { bg: '#FFCA28', text: '#111111', tier: 'yellow' };
-  if (a >= 400 && a < 1000) return { bg: '#F57C00', text: '#ffffff', tier: 'orange' };
-  if (a >= 1000 && a < 2000) return { bg: '#E91E63', text: '#ffffff', tier: 'pink' };
-  if (a >= 2000) return { bg: '#E62117', text: '#ffffff', tier: 'red' };
+  if (a > 10 && a < 40) return { bg: '#1E88E5', text: '#000000', tier: 'blue' };
+  if (a >= 40 && a < 100) return { bg: '#00E5FF', text: '#000000', tier: 'cyan' };
+  if (a >= 100 && a < 200) return { bg: '#1DE9B6', text: '#000000', tier: 'teal' };
+  if (a >= 200 && a < 400) return { bg: '#FFCA28', text: '#000000', tier: 'yellow' };
+  if (a >= 400 && a < 1000) return { bg: '#F57C00', text: '#000000', tier: 'orange' };
+  if (a >= 1000 && a < 2000) return { bg: '#E91E63', text: '#000000', tier: 'pink' };
+  if (a >= 2000) return { bg: '#E62117', text: '#000000', tier: 'red' };
   return null;
 };
 
@@ -196,7 +196,7 @@ const resolveYtSuperchatPalette = (highlightData, config) => {
   let tierName = '';
 
   if (effectiveRupees !== null && effectiveRupees !== undefined && !isNaN(effectiveRupees)) {
-    const tierColor = colorForManualAmount(effectiveRupees) || (isSuperChat ? { bg: '#1E88E5', text: '#ffffff', tier: 'blue' } : null);
+    const tierColor = colorForManualAmount(effectiveRupees) || (isSuperChat ? { bg: '#1E88E5', text: '#000000', tier: 'blue' } : null);
     if (tierColor) {
       dynamicBg = tierColor.bg;
       dynamicText = tierColor.text;
@@ -236,13 +236,14 @@ const resolveYtSuperchatPalette = (highlightData, config) => {
 
   // 3. Explicit Super Chat event colors supplied directly from live/simulated ChatFeed
   if (useYtTierColors && customAuthorBg && customBg) {
+    const isPaidSuperchatCard = isSuperChat || (effectiveAmount !== null && effectiveAmount !== undefined);
     return {
       effectiveAmount,
       tierName: tierName || 'red',
       headerBg: customAuthorBg,
       headerText: customAuthorText || (isLightHexColor(customAuthorBg) ? '#111111' : '#ffffff'),
       bodyBg: customBg,
-      bodyText: customText || (isLightHexColor(customBg) ? '#111111' : '#ffffff'),
+      bodyText: isPaidSuperchatCard ? '#000000' : (customText || (isLightHexColor(customBg) ? '#111111' : '#ffffff')),
     };
   }
 
@@ -273,7 +274,7 @@ const resolveYtSuperchatPalette = (highlightData, config) => {
       headerBg = config.authorBgColor || config.ytSuperchatHeaderBg || headerBg;
       headerText = config.authorTextColor || config.ytSuperchatHeaderColor || headerText;
       bodyBg = config.commentBgColor || config.ytSuperchatBodyBg || bodyBg;
-      bodyText = config.commentTextColor || config.ytSuperchatBodyColor || bodyText;
+      bodyText = '#000000';
     } else {
       headerBg = config.authorBgColor || '#ffa500';
       headerText = config.authorTextColor || '#222222';
@@ -1176,6 +1177,7 @@ export default function HighlightOverlay({ previewData = null, embedded = false 
   const seenEventIdsRef = useRef(new Set());
   const lastSeqRef = useRef(0);
   const lastConfigVersionRef = useRef(-1);
+  const notifyCardExpiredRef = useRef(null);
 
   const hasSeenEventId = useCallback((id) => {
     return Boolean(id && seenEventIdsRef.current.has(id));
@@ -1229,7 +1231,7 @@ export default function HighlightOverlay({ previewData = null, embedded = false 
       ytSuperchatHeaderBg: query.get('ytHeaderBg') || local.ytSuperchatHeaderBg || '#1565C0',
       ytSuperchatHeaderColor: query.get('ytHeaderColor') || local.ytSuperchatHeaderColor || '#ffffff',
       ytSuperchatBodyBg: query.get('ytBodyBg') || local.ytSuperchatBodyBg || '#1E88E5',
-      ytSuperchatBodyColor: query.get('ytBodyColor') || local.ytSuperchatBodyColor || '#ffffff'
+      ytSuperchatBodyColor: query.get('ytBodyColor') || local.ytSuperchatBodyColor || '#000000'
     };
   });
 
@@ -1329,19 +1331,24 @@ export default function HighlightOverlay({ previewData = null, embedded = false 
       const now = Date.now();
       const maxVis = Math.max(1, Number(configRef.current.ytSuperchatMaxVisible) || 3);
       setYtStack((prev) => {
+        const expired = prev.filter((it) => now - it.startedAt >= it.totalDurationMs + 1200);
         const alive = prev.filter((it) => now - it.startedAt < it.totalDurationMs + 1200);
         if (alive.length === prev.length && !(alive.length < maxVis && ytQueueRef.current.length > 0)) {
           return prev;
         }
+        let next = alive;
         if (alive.length < maxVis && ytQueueRef.current.length > 0) {
           const needed = maxVis - alive.length;
           const promoted = ytQueueRef.current.splice(0, needed).map((queued) => ({
             ...queued,
             startedAt: now,
           }));
-          return [...alive, ...promoted];
+          next = [...alive, ...promoted];
         }
-        return alive;
+        if (expired.length > 0 && notifyCardExpiredRef.current) {
+          expired.forEach((exp) => notifyCardExpiredRef.current(exp, next.length));
+        }
+        return next;
       });
     }, 1000);
     return () => clearInterval(sweeper);
@@ -1350,16 +1357,21 @@ export default function HighlightOverlay({ previewData = null, embedded = false 
   const handleYtExpire = useCallback((uid) => {
     const maxVis = Math.max(1, Number(configRef.current.ytSuperchatMaxVisible) || 3);
     setYtStack((prev) => {
+      const expiredItem = prev.find((it) => it.uid === uid) || null;
       const filtered = prev.filter((it) => it.uid !== uid);
+      let next = filtered;
       if (filtered.length < maxVis && ytQueueRef.current.length > 0) {
         const needed = maxVis - filtered.length;
         const promoted = ytQueueRef.current.splice(0, needed).map((queued) => ({
           ...queued,
           startedAt: Date.now(),
         }));
-        return [...filtered, ...promoted];
+        next = [...filtered, ...promoted];
       }
-      return filtered;
+      if (expiredItem && notifyCardExpiredRef.current) {
+        notifyCardExpiredRef.current(expiredItem, next.length);
+      }
+      return next;
     });
   }, []);
 
@@ -1450,6 +1462,21 @@ export default function HighlightOverlay({ previewData = null, embedded = false 
     } catch (e) {
       console.warn("BroadcastChannel not supported", e);
     }
+
+    notifyCardExpiredRef.current = (expiredItem, remainingCount) => {
+      if (!expiredItem) return;
+      const payload = {
+        command: 'expired',
+        eventId: expiredItem.uid || null,
+        chatId: expiredItem.data?.chatId || null,
+        remainingCount,
+        timestamp: Date.now()
+      };
+      try {
+        if (bc) bc.postMessage(payload);
+        localStorage.setItem(storageEventKey, JSON.stringify(payload));
+      } catch (err) {}
+    };
 
     // Poll local server endpoint with sequence cursor & user room key so standalone OBS receives every stacked Superchat cleanly
     const pollServerOverlayState = async () => {
@@ -1641,6 +1668,7 @@ export default function HighlightOverlay({ previewData = null, embedded = false 
 
     return () => {
       isSubscribed = false;
+      notifyCardExpiredRef.current = null;
       if (pollInterval) clearInterval(pollInterval);
       if (bc) bc.close();
       if (supabaseChannel) supabaseChannel.unsubscribe();
@@ -1651,32 +1679,15 @@ export default function HighlightOverlay({ previewData = null, embedded = false 
 
   const isYtMode = (config.overlayType || ytStack[0]?.data?.overlayType) === 'youtube-superchat';
 
-  if (ytStack.length === 0) {
-    return (
-      <div
-        className="highlight-overlay-container empty"
-        style={{
-          position: 'fixed',
-          inset: 0,
-          width: '100vw',
-          height: '100vh',
-          backgroundColor: embedded || config.transparentBg ? 'transparent' : '#000000',
-          pointerEvents: 'none',
-          overflow: 'hidden'
-        }}
-      />
-    );
-  }
-
   return (
     <div
-      className="highlight-overlay-container highlight-overlay-root"
+      className={`highlight-overlay-container highlight-overlay-root${ytStack.length === 0 ? ' empty' : ''}`}
       style={{
         position: 'fixed',
         inset: 0,
         width: '100vw',
         height: '100vh',
-        backgroundColor: config.transparentBg ? 'transparent' : '#000000',
+        backgroundColor: (embedded || config.transparentBg) ? 'transparent' : '#000000',
         pointerEvents: 'none',
         overflow: 'hidden',
         fontFamily: config.fontFamily !== 'inherit' ? config.fontFamily : 'Avenir Next, Helvetica, Geneva, Verdana, Arial, sans-serif',

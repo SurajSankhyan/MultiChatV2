@@ -66,7 +66,14 @@ import { TwitchChatClient } from '../utils/twitchChat';
 import { KickChatClient } from '../utils/kickChat';
 import { YoutubeChatClient, calculateYoutubeTop3Ranks } from '../utils/youtubeChat';
 import { ChatSimulator } from '../utils/simulator';
-import { parseAmountString, detectCurrencySymbol, getHighResAvatarUrl } from './HighlightOverlay';
+import {
+  parseAmountString,
+  detectCurrencySymbol,
+  getHighResAvatarUrl,
+  parseSuperchatEffectiveRupees,
+  getJewelsRupeesEquivalent,
+  getDurationForAmount
+} from './HighlightOverlay';
 import {
   parseExternalTipBotMessage,
   findMappedViewerByAlias,
@@ -782,11 +789,41 @@ export default function ChatDashboard({
 
   const broadcastChannelRef = useRef(null);
   const supabaseChannelRef = useRef(null);
+  const highlightClearTimerRef = useRef(null);
+
+  const handleOverlaySyncMessage = useCallback((msg) => {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.command === 'hide') {
+      if (highlightClearTimerRef.current) {
+        clearTimeout(highlightClearTimerRef.current);
+        highlightClearTimerRef.current = null;
+      }
+      setActiveHighlightId(null);
+    } else if (msg.command === 'expired') {
+      if (msg.chatId) {
+        setActiveHighlightId((prev) => (prev === msg.chatId ? null : prev));
+      } else if (msg.remainingCount === 0) {
+        setActiveHighlightId(null);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     try {
-      broadcastChannelRef.current = new BroadcastChannel(overlayBcName);
+      const bc = new BroadcastChannel(overlayBcName);
+      bc.onmessage = (event) => {
+        handleOverlaySyncMessage(event?.data);
+      };
+      broadcastChannelRef.current = bc;
     } catch (e) {}
+
+    const handleStorageSync = (e) => {
+      if (e.key !== overlayStorageKey || !e.newValue) return;
+      try {
+        handleOverlaySyncMessage(JSON.parse(e.newValue));
+      } catch {}
+    };
+    window.addEventListener('storage', handleStorageSync);
 
     let isCurrent = true;
     let activeChan = null;
@@ -798,16 +835,26 @@ export default function ChatDashboard({
           config: { broadcast: { self: true } }
         });
         activeChan = channel;
-        channel.subscribe((status) => {
-          if (status === 'SUBSCRIBED' && isCurrent) {
-            supabaseChannelRef.current = channel;
-          }
-        });
+        channel
+          .on('broadcast', { event: 'highlight' }, (payload) => {
+            if (!isCurrent) return;
+            handleOverlaySyncMessage(payload?.payload || payload);
+          })
+          .subscribe((status) => {
+            if (status === 'SUBSCRIBED' && isCurrent) {
+              supabaseChannelRef.current = channel;
+            }
+          });
       }).catch(() => {});
     } catch (e) {}
 
     return () => {
       isCurrent = false;
+      window.removeEventListener('storage', handleStorageSync);
+      if (highlightClearTimerRef.current) {
+        clearTimeout(highlightClearTimerRef.current);
+        highlightClearTimerRef.current = null;
+      }
       if (broadcastChannelRef.current) {
         broadcastChannelRef.current.close();
         broadcastChannelRef.current = null;
@@ -819,7 +866,7 @@ export default function ChatDashboard({
         activeChan.unsubscribe();
       }
     };
-  }, [overlayBcName]);
+  }, [overlayBcName, overlayStorageKey, handleOverlaySyncMessage]);
 
   const dashboardMountedAtRef = useRef(Date.now());
   const autoHighlightedIdsRef = useRef(new Set());
@@ -844,7 +891,7 @@ export default function ChatDashboard({
     ytSuperchatHeaderBg: cfg?.ytSuperchatHeaderBg || '#1565C0',
     ytSuperchatHeaderColor: cfg?.ytSuperchatHeaderColor || '#ffffff',
     ytSuperchatBodyBg: cfg?.ytSuperchatBodyBg || '#1E88E5',
-    ytSuperchatBodyColor: cfg?.ytSuperchatBodyColor || '#ffffff',
+    ytSuperchatBodyColor: cfg?.ytSuperchatBodyColor || '#000000',
   }), []);
 
   useEffect(() => {
@@ -898,6 +945,10 @@ export default function ChatDashboard({
 
   const handleHideHighlight = useCallback(() => {
     const eventId = `hl_hide_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    if (highlightClearTimerRef.current) {
+      clearTimeout(highlightClearTimerRef.current);
+      highlightClearTimerRef.current = null;
+    }
     setActiveHighlightId(null);
     setHeldSuper(null);
     try {
@@ -1090,7 +1141,7 @@ export default function ChatDashboard({
       resolvedAuthorBgColor = msg.eventDetails?.headerBg || '#e62117';
       resolvedAuthorTextColor = msg.eventDetails?.authorTextColor || '#ffffff';
       resolvedBgColor = msg.eventDetails?.bodyBg || '#f44336';
-      resolvedTextColor = msg.eventDetails?.contentTextColor || '#ffffff';
+      resolvedTextColor = '#000000';
     }
 
     let resolvedYoutubeRank = (typeof msg.youtubeRank === 'number' && msg.youtubeRank >= 1 && msg.youtubeRank <= 3)
@@ -1159,11 +1210,38 @@ export default function ChatDashboard({
       ytSuperchatHeaderBg: settings.ytSuperchatHeaderBg || '#1565C0',
       ytSuperchatHeaderColor: settings.ytSuperchatHeaderColor || '#ffffff',
       ytSuperchatBodyBg: settings.ytSuperchatBodyBg || '#1E88E5',
-      ytSuperchatBodyColor: settings.ytSuperchatBodyColor || '#ffffff',
+      ytSuperchatBodyColor: settings.ytSuperchatBodyColor || '#000000',
       autoHideSeconds: isMembershipEvent ? (7 * 60) : (settings.overlayFadeTime || 8)
     };
 
+    if (highlightClearTimerRef.current) {
+      clearTimeout(highlightClearTimerRef.current);
+      highlightClearTimerRef.current = null;
+    }
     setActiveHighlightId(msg.id);
+
+    // Clear "LIVE ON OVERLAY" indicator automatically once the overlay duration finishes
+    let durationSec = null;
+    const jewelsRupees = getJewelsRupeesEquivalent(payload);
+    if (payload.isMembership) {
+      durationSec = 7 * 60;
+    } else if (jewelsRupees !== null) {
+      durationSec = getDurationForAmount(jewelsRupees);
+    } else {
+      const scRupees = parseSuperchatEffectiveRupees(payload.amountValue, payload.donationAmount);
+      if (scRupees !== null) {
+        durationSec = getDurationForAmount(scRupees);
+      }
+    }
+    if (!durationSec || durationSec <= 0) {
+      durationSec = Number(payload.autoHideSeconds || settings.overlayFadeTime || 8);
+    }
+    const autoClearMs = Math.max(4000, durationSec * 1000) + 500;
+    const targetMsgId = msg.id;
+    highlightClearTimerRef.current = setTimeout(() => {
+      highlightClearTimerRef.current = null;
+      setActiveHighlightId((prev) => (prev === targetMsgId ? null : prev));
+    }, autoClearMs);
 
     // Send to isolated per-user BroadcastChannel, localStorage, server API (for OBS), and Supabase Realtime
     try {
@@ -1220,12 +1298,13 @@ export default function ChatDashboard({
     const handleKeyDown = (e) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       const hasOpenPopupOrModal = Boolean(
+        isMobileNavOpen ||
         isSettingsOpen ||
         selectedChatter ||
         selectedThreadMsg ||
         showParticipants ||
         document.querySelector(
-          '[role="dialog"], [aria-modal="true"], .show-settings-modal, .custom-tip-modal-overlay, .avatar-modal-overlay, .chatter-modal-overlay, .thread-modal-overlay, .message-context-menu, .context-menu-backdrop, .more-options-menu, .profile-card.popover-open, .page-jump-popover'
+          '.mobile-nav-drawer.open, [role="dialog"]:not(.mobile-nav-drawer):not([aria-hidden="true"]), [aria-modal="true"]:not(.mobile-nav-drawer):not([aria-hidden="true"]), .show-settings-modal, .custom-tip-modal-overlay, .avatar-modal-overlay, .chatter-modal-overlay, .thread-modal-overlay, .message-context-menu, .context-menu-backdrop, .more-options-menu, .profile-card.popover-open, .page-jump-popover'
         )
       );
       if (hasOpenPopupOrModal) {
@@ -1235,7 +1314,7 @@ export default function ChatDashboard({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleUndoPendingTipMapping, isSettingsOpen, selectedChatter, selectedThreadMsg, showParticipants]);
+  }, [handleUndoPendingTipMapping, isMobileNavOpen, isSettingsOpen, selectedChatter, selectedThreadMsg, showParticipants]);
   
   // Moderation state initialized from localStorage
   const [moderation, setModeration] = useState(() => {
@@ -5198,6 +5277,7 @@ export default function ChatDashboard({
             className={`mobile-nav-drawer dashboard-mobile-drawer ${isMobileNavOpen ? 'open' : ''}`}
             role="dialog"
             aria-modal="true"
+            aria-hidden={!isMobileNavOpen}
             aria-label="Mobile Navigation & Metrics"
           >
             <div className="flex items-center justify-between pb-4 border-b border-white/10 mb-4">
