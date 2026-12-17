@@ -86,6 +86,9 @@ export const YOUTUBE_GIFT_JEWELS_MAP = {
 export function detectGiftFromText(text, parts = []) {
   if (!text || typeof text !== 'string') return null;
   const clean = text.replace(/^(?:\[?\d+:\d+(?:\s*[AP]M)?\]?,?\s*)/i, '').trim();
+
+  // Never misclassify Streamlabs/bot membership announcements (e.g. "@user gifted 5 memberships! 🎉") as Jewels gifts
+  if (/\b(?:memberships?|subs?|subscriptions?)\b/i.test(clean)) return null;
   
   const m = clean.match(/^(?:@?([^\s:]+(?:\s+[^\s:]+)*?)\s+)?(?:sent|gifted)\s+(.+)$/i);
   if (!m) return null;
@@ -112,10 +115,10 @@ export function detectGiftFromText(text, parts = []) {
     jewelsAmount = String(knownJewels);
   }
 
-  const hasEmote = Array.isArray(parts) && parts.some(p => p.type === 'emote');
+  const hasNonStandardEmote = Array.isArray(parts) && parts.some(p => p.type === 'emote' && !p.isStandardEmoji);
   const mentionsJewels = Boolean(jewelsAmount || /jewels?/i.test(text));
 
-  if (mentionsJewels || knownJewels || (hasEmote && giftName)) {
+  if (mentionsJewels || knownJewels || (hasNonStandardEmote && giftName)) {
     return {
       authorFromText,
       giftName: giftName || 'Gift',
@@ -124,6 +127,30 @@ export function detectGiftFromText(text, parts = []) {
   }
 
   return null;
+}
+
+export function formatMembershipMilestone(rawInput) {
+  if (!rawInput || typeof rawInput !== 'string') return 'Celebrates Membership Milestone';
+  const cleaned = rawInput.trim();
+  if (!cleaned) return 'Celebrates Membership Milestone';
+
+  if (/^celebrates\b/i.test(cleaned)) {
+    return cleaned.replace(/\b(year|years|month|months|week|weeks|day|days)\b/gi, w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+  }
+
+  const durationMatch = cleaned.match(/(?:Member\s*(?:\(([^)]+)\)|(?:for|since)\s+))?([0-9]+\s*(?:years?|months?|weeks?|days?)(?:[,\s]+[0-9]+\s*(?:years?|months?|weeks?|days?))?)/i);
+  if (durationMatch) {
+    const rawDuration = (durationMatch[2] || durationMatch[1] || durationMatch[0]).trim();
+    const formattedDuration = rawDuration.replace(/\b(year|years|month|months|week|weeks|day|days)\b/gi, w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+    return `Celebrates ${formattedDuration} of Membership`;
+  }
+
+  if (/member\s*since\s+/i.test(cleaned)) {
+    const sincePart = cleaned.replace(/^member\s*since\s+/i, '').trim();
+    return sincePart ? `Member since ${sincePart}` : 'Celebrates Membership Milestone';
+  }
+
+  return 'Celebrates Membership Milestone';
 }
 
 export function parseViewerCountString(str) {
@@ -2620,16 +2647,16 @@ export class YoutubeChatClient {
 
         if (isMilestone) {
           if (/Member (?:for|since)/i.test(primaryText)) {
-            milestoneDisplay = primaryText;
+            milestoneDisplay = formatMembershipMilestone(primaryText);
             tierDisplay = subtextText || '';
           } else if (/Member (?:for|since)/i.test(subtextText)) {
-            milestoneDisplay = subtextText;
+            milestoneDisplay = formatMembershipMilestone(subtextText);
             tierDisplay = primaryText || '';
           } else if (durationStr) {
-            milestoneDisplay = durationStr.toLowerCase().startsWith('member') ? durationStr : `Member for ${durationStr}`;
+            milestoneDisplay = formatMembershipMilestone(durationStr);
             tierDisplay = subtextText || primaryText || '';
           } else {
-            milestoneDisplay = primaryText || 'Member milestone';
+            milestoneDisplay = formatMembershipMilestone(primaryText || 'Member milestone');
             tierDisplay = subtextText || '';
           }
         } else {
@@ -2646,7 +2673,7 @@ export class YoutubeChatClient {
           if (durationStr && tierDisplay.toLowerCase() === durationStr.toLowerCase()) {
             tierDisplay = '';
           }
-          if (tierDisplay.toLowerCase().includes('member for') || tierDisplay.toLowerCase().includes('member since')) {
+          if (tierDisplay.toLowerCase().includes('member for') || tierDisplay.toLowerCase().includes('member since') || tierDisplay.toLowerCase().includes('celebrates')) {
             tierDisplay = '';
           }
           if (durationRegex.test(tierDisplay) || /^[0-9]+\s*(?:months?|years?|weeks?)/i.test(tierDisplay)) {
@@ -2820,8 +2847,8 @@ export class YoutubeChatClient {
           }
         }
 
-        const giftTierText = `${giftCount} Membership ${giftCount === 1 ? 'Gift' : 'Gifts'}`;
-        text = headerText || `Gifted ${giftTierText}!`;
+        const giftTierText = `Gifted ${giftCount} ${giftCount === 1 ? 'Membership' : 'Memberships'}`;
+        text = headerText || `${giftTierText}!`;
         parts.push({
           type: 'text',
           content: text
@@ -2832,7 +2859,7 @@ export class YoutubeChatClient {
           isGift: true,
           giftCount: giftCount,
           tier: giftTierText,
-          milestoneText: `Gifted ${giftTierText}`,
+          milestoneText: null,
           headerBg: '#0f9d58',
           bodyBg: '#0b8043',
           authorTextColor: '#ffffff'
@@ -2965,18 +2992,34 @@ export class YoutubeChatClient {
             });
           } else if (run.emoji || run.image || run.sticker || run.thumbnail) {
             const emojiObj = run.emoji || run.image || run.sticker || run.thumbnail || {};
-            const name = emojiObj.shortcuts?.[0] || emojiObj.emojiId || emojiObj.name || 'gift';
+            const isStandardUnicodeEmoji = Boolean(emojiObj.emojiId && !emojiObj.isCustomEmoji && !/^UC|^[a-zA-Z0-9_:-]{6,}$/.test(emojiObj.emojiId));
+            const rawName = emojiObj.shortcuts?.[0] || emojiObj.emojiId || emojiObj.name || 'gift';
+            const displayName = isStandardUnicodeEmoji ? emojiObj.emojiId : rawName;
             const thumbs = emojiObj.image?.thumbnails || emojiObj.thumbnails || [];
             let url = null;
             if (thumbs.length > 0) {
               url = normalizeUrl(thumbs[thumbs.length - 1]?.url || thumbs[0]?.url);
             }
-            text += ` ${name} `;
-            parts.push({
-              type: 'emote',
-              name: name,
-              url: url
-            });
+            text += ` ${displayName} `;
+            if (url) {
+              parts.push({
+                type: 'emote',
+                name: displayName,
+                url: url,
+                isStandardEmoji: isStandardUnicodeEmoji
+              });
+            } else if (isStandardUnicodeEmoji) {
+              parts.push({
+                type: 'text',
+                content: emojiObj.emojiId
+              });
+            } else {
+              parts.push({
+                type: 'emote',
+                name: rawName,
+                url: null
+              });
+            }
           }
         });
       }

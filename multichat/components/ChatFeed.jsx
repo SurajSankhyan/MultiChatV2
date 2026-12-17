@@ -5,7 +5,7 @@ import { ArrowDown, MessageSquare, MoreVertical, Volume2, User, ShieldAlert, Tra
 import PlatformLogo, { DefaultSubscriberBadge, KickGiftedSubsBadge, TwitchDefaultSubscriberBadge } from './PlatformLogo';
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from './ui/interfaces-tooltip';
 import { getLiveTwitchBadgeUrl } from '../utils/twitchChat';
-import { calculateYoutubeTop3Ranks } from '../utils/youtubeChat';
+import { calculateYoutubeTop3Ranks, formatMembershipMilestone } from '../utils/youtubeChat';
 import { requestKickAvatar } from '../utils/kickAvatarResolver';
 import { convertDonationToTargetCurrency } from '../utils/currency';
 import CustomTipModal from './CustomTipModal';
@@ -627,8 +627,8 @@ const ChatMessageRow = React.memo(({
                 })}
               </div>
 
-              {/* 1. Milestone Celebration (e.g. "Member for 21 months" + "Bunny Squad") */}
-              {msg.eventDetails?.subType !== 'new_member' && (msg.eventDetails?.subType === 'milestone' || msg.eventDetails?.milestoneText || msg.eventDetails?.months || (typeof msg.text === 'string' && /(?:member\s*(?:for|since|\()|[0-9]+\s*(?:months?|years?))/i.test(msg.text))) ? (
+              {/* 1. Milestone Celebration (e.g. "Celebrates 21 Months of Membership" + "Bunny Squad") */}
+              {msg.eventDetails?.subType !== 'new_member' && msg.eventDetails?.subType !== 'gift_purchase' && msg.eventDetails?.subType !== 'gift_redemption' && !msg.eventDetails?.isGift && (msg.eventDetails?.subType === 'milestone' || msg.eventDetails?.milestoneText || msg.eventDetails?.months || (typeof msg.text === 'string' && /(?:member\s*(?:for|since|\()|celebrates\s+|[0-9]+\s*(?:months?|years?))/i.test(msg.text))) ? (
                 <>
                   <div 
                     className="membership-milestone-text" 
@@ -636,23 +636,20 @@ const ChatMessageRow = React.memo(({
                       fontSize: '14px', 
                       fontWeight: 700, 
                       color: '#ffffff', 
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
                       lineHeight: '1.25' 
                     }}
                   >
-                    {(() => {
-                      let mText = msg.eventDetails?.milestoneText || (msg.eventDetails?.months ? `Member for ${msg.eventDetails.months}` : null);
-                      if (!mText && typeof msg.text === 'string') {
-                        const m = msg.text.match(/(?:Member\s*(?:\(([^)]+)\)|(?:for|since)\s+))?([0-9]+\s*(?:years?|months?|weeks?)(?:[,\s]+[0-9]+\s*(?:months?|days?))?)/i);
-                        if (m) mText = `Member for ${m[2] || m[1] || m[0]}`;
-                      }
-                      mText = mText || 'Member Milestone';
-                      return mText.toLowerCase().startsWith('member') ? mText : `Member for ${mText}`;
-                    })()}
+                    <span style={{ fontSize: '14px' }}>🎉</span>
+                    {formatMembershipMilestone(msg.eventDetails?.milestoneText || msg.eventDetails?.months || msg.text)}
                   </div>
                   {msg.eventDetails?.tier && 
                    msg.eventDetails.tier.toLowerCase() !== 'member' && 
                    !msg.eventDetails.tier.toLowerCase().includes('member for') && 
                    !msg.eventDetails.tier.toLowerCase().includes('member since') && 
+                   !msg.eventDetails.tier.toLowerCase().includes('celebrates') &&
                    msg.eventDetails.tier.toLowerCase() !== (msg.eventDetails?.milestoneText || '').toLowerCase() && (
                     <div 
                       className="membership-tier-subtext" 
@@ -670,11 +667,11 @@ const ChatMessageRow = React.memo(({
               ) : (msg.eventDetails?.subType === 'gift_purchase' || msg.eventDetails?.subType === 'gift_redemption' || msg.eventDetails?.isGift || (msg.text && msg.text.toLowerCase().includes('gift'))) ? (
                 /* 2. Gift Announcement */
                 <span className="membership-tier" style={{ fontSize: '13px', fontWeight: 600, color: 'rgba(255, 255, 255, 0.95)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                  <span style={{ fontSize: '14px' }}>🎁</span>
+                  <span style={{ fontSize: '14px' }}>🎉</span>
                   {msg.eventDetails?.subType === 'gift_purchase' && msg.eventDetails?.giftCount ? (
-                    `${msg.eventDetails.giftCount} Membership ${msg.eventDetails.giftCount === 1 ? 'Gift' : 'Gifts'}`
+                    `Gifted ${msg.eventDetails.giftCount} ${msg.eventDetails.giftCount === 1 ? 'Membership' : 'Memberships'}`
                   ) : (
-                    msg.eventDetails?.tier || msg.text || 'Membership Gift'
+                    msg.eventDetails?.tier || msg.text || 'Gifted 1 Membership'
                   )}
                 </span>
               ) : (
@@ -773,9 +770,11 @@ const ChatMessageRow = React.memo(({
                       e.stopPropagation();
                       const spokenText = msg.eventDetails?.subType === 'milestone' 
                         ? (msg.eventDetails?.userMessage 
-                            ? `${msg.displayName} celebrated ${msg.eventDetails?.milestoneText || 'membership'}: ${msg.eventDetails.userMessage}`
-                            : `${msg.displayName} - ${msg.eventDetails?.milestoneText || 'Membership milestone'}${msg.eventDetails?.tier && msg.eventDetails.tier !== 'Member' ? `, ${msg.eventDetails.tier}` : ''}`)
-                        : `${msg.displayName} joined. ${msg.eventDetails?.tier || ''}`;
+                            ? `${msg.displayName} celebrated ${msg.eventDetails?.months ? `${msg.eventDetails.months} of membership` : (msg.eventDetails?.milestoneText || 'membership')}: ${msg.eventDetails.userMessage}`
+                            : `${msg.displayName} - ${formatMembershipMilestone(msg.eventDetails?.milestoneText || msg.eventDetails?.months || msg.text)}${msg.eventDetails?.tier && msg.eventDetails.tier !== 'Member' ? `, ${msg.eventDetails.tier}` : ''}`)
+                        : msg.eventDetails?.subType === 'gift_purchase'
+                          ? `${msg.displayName} gifted ${msg.eventDetails?.giftCount || 1} ${msg.eventDetails?.giftCount === 1 ? 'Membership' : 'Memberships'}`
+                          : `${msg.displayName} joined. ${msg.eventDetails?.tier || ''}`;
                       handleSpeakSuperchat({
                         ...msg,
                         text: spokenText
