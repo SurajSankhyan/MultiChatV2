@@ -182,9 +182,50 @@ export class YoutubeChatClient {
     this.activePolls = new Map(); // channelName -> { intervalId, videoId, apiKey, continuationToken }
     this.pendingJoins = new Map(); // pollKey -> { chatMode, aborted }
     this.recentGiftPurchases = new Map(); // Global deduplication for YouTube gift memberships
+    this._lastWakeAt = 0;
+    this._lifecycleBound = false;
+    this._onVisibilityOrOnline = () => this.wakeActivePolls();
     
     // Direct HTML scraper fallback only (no third-party proxy URLs)
     this.proxies = [];
+  }
+
+  ensureLifecycleListeners() {
+    if (typeof window === 'undefined' || typeof document === 'undefined' || this._lifecycleBound) return;
+    this._lifecycleBound = true;
+    document.addEventListener('visibilitychange', this._onVisibilityOrOnline);
+    window.addEventListener('online', this._onVisibilityOrOnline);
+  }
+
+  removeLifecycleListeners() {
+    if (typeof window === 'undefined' || typeof document === 'undefined' || !this._lifecycleBound) return;
+    this._lifecycleBound = false;
+    document.removeEventListener('visibilitychange', this._onVisibilityOrOnline);
+    window.removeEventListener('online', this._onVisibilityOrOnline);
+  }
+
+  wakeActivePolls() {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    const now = Date.now();
+    if (now - this._lastWakeAt < 4000) return;
+    this._lastWakeAt = now;
+
+    this.activePolls.forEach((poll) => {
+      let abortedStale = false;
+      if (poll.isPolling && poll.abortController && (now - (poll.pollStartedAt || 0) > 6000)) {
+        try { poll.abortController.abort(); } catch (e) {}
+        poll.abortController = null;
+        poll.isPolling = false;
+        abortedStale = true;
+      }
+      if (typeof poll.schedulePoll === 'function' && (abortedStale || (now - (poll.lastSuccessfulPollAt || 0) > 5000))) {
+        poll.schedulePoll(abortedStale ? 80 : 0);
+      }
+      if (typeof poll.refreshMetaNow === 'function' && (now - (poll.lastMetaRefreshAt || 0) > 25000)) {
+        poll.refreshMetaNow().catch(() => {});
+      }
+    });
   }
 
   checkAndRecordGiftPurchase(giverKey, giftCount) {
@@ -1646,6 +1687,15 @@ export class YoutubeChatClient {
         viewers: currentViewers,
         likes: currentLikes,
         isPolling: false,
+        abortController: null,
+        pollStartedAt: 0,
+        lastSuccessfulPollAt: Date.now(),
+        lastMetaRefreshAt: Date.now(),
+        emptyTokenCount: 0,
+        offlineChecks: 0,
+        nextPollDelay: 3000,
+        schedulePoll: null,
+        refreshMetaNow: null,
         rankSlots: { 1: null, 2: null, 3: null },
         contributorDonationMap: new Map(),
         recentGiftPurchases: new Map(),
@@ -1753,6 +1803,8 @@ export class YoutubeChatClient {
         }).catch(() => {});
       }
 
+      this.ensureLifecycleListeners();
+
       // Adaptive polling loop
       let consecutiveErrors = 0;
       let isPollActive = false;
@@ -1761,7 +1813,17 @@ export class YoutubeChatClient {
         if (!this.activePolls.has(pollKey)) return;
         if (pollInstance.timeoutId) clearTimeout(pollInstance.timeoutId);
         pollInstance.timeoutId = setTimeout(async () => {
-          if (!this.activePolls.has(pollKey) || isPollActive) return;
+          if (!this.activePolls.has(pollKey)) return;
+          if (isPollActive) {
+            if (Date.now() - (pollInstance.pollStartedAt || 0) > 15000) {
+              try { pollInstance.abortController?.abort(); } catch (e) {}
+              pollInstance.abortController = null;
+              pollInstance.isPolling = false;
+              isPollActive = false;
+            } else {
+              return;
+            }
+          }
           isPollActive = true;
           try {
             await this.pollChat(pollKey);
@@ -1773,9 +1835,12 @@ export class YoutubeChatClient {
             isPollActive = false;
           }
           if (!this.activePolls.has(pollKey)) return;
-          scheduleNextPoll(3000);
+          const nextDelay = pollInstance.nextPollDelay || 3000;
+          pollInstance.nextPollDelay = 3000;
+          scheduleNextPoll(nextDelay);
         }, delay);
       };
+      pollInstance.schedulePoll = scheduleNextPoll;
 
       // Immediate first poll if chat continuation token is available, or schedule poll shortly to acquire/retry
       if (continuationToken) {
@@ -1785,21 +1850,26 @@ export class YoutubeChatClient {
       }
 
       // Periodic viewer and like count update for YouTube
-      pollInstance.viewerIntervalId = setInterval(async () => {
+      const refreshMetadata = async () => {
+        pollInstance.lastMetaRefreshAt = Date.now();
         try {
           if (pollInstance.videoId) {
             // OPTIMIZED PATH: If we already have the videoId, DO NOT fetch the full HTML page.
             // Just hit the lightweight InnerTube JSON API.
             const pMeta = await this.fetchPlayerMetadata(pollInstance.videoId, pollInstance.apiKey, true);
             if (pMeta) {
-              // Check if stream went offline
+              // Require 2 consecutive offline checks so transient YouTube/mobile blips don't kill chat
               if (pMeta.isLive === false) {
-                console.log(`YouTube client: channel ${pollKey} went offline (detected via InnerTube API).`);
-                this.onStatus(pollKey, 'offline', { startTime: null, viewers: 0, likes: 0, displayName: pollInstance.displayName });
-                this.leave(trimmedName, { emitDisconnected: false });
-                this.setupOfflinePoll(trimmedName, pollInstance.chatMode);
+                pollInstance.offlineChecks = (pollInstance.offlineChecks || 0) + 1;
+                if (pollInstance.offlineChecks >= 2) {
+                  console.log(`YouTube client: channel ${pollKey} went offline (detected via InnerTube API).`);
+                  this.onStatus(pollKey, 'offline', { startTime: null, viewers: 0, likes: 0, displayName: pollInstance.displayName });
+                  this.leave(trimmedName, { emitDisconnected: false });
+                  this.setupOfflinePoll(trimmedName, pollInstance.chatMode);
+                }
                 return;
               }
+              pollInstance.offlineChecks = 0;
 
               if (pMeta.startTime && (!pollInstance.startTimestamp || (!pollInstance.isExactStartTime && pMeta.isExact))) {
                 pollInstance.startTimestamp = pMeta.startTime;
@@ -1832,12 +1902,16 @@ export class YoutubeChatClient {
             if (html) {
               const currentVideoId = this.extractLiveVideoId(html, trimmedName);
               if (!currentVideoId) {
-                console.log(`YouTube client: channel ${pollKey} went offline during 30s poll.`);
-                this.onStatus(pollKey, 'offline', { startTime: null, viewers: 0, likes: 0, displayName: pollInstance.displayName });
-                this.leave(trimmedName, { emitDisconnected: false });
-                this.setupOfflinePoll(trimmedName, pollInstance.chatMode);
+                pollInstance.offlineChecks = (pollInstance.offlineChecks || 0) + 1;
+                if (pollInstance.offlineChecks >= 2) {
+                  console.log(`YouTube client: channel ${pollKey} went offline during 30s poll.`);
+                  this.onStatus(pollKey, 'offline', { startTime: null, viewers: 0, likes: 0, displayName: pollInstance.displayName });
+                  this.leave(trimmedName, { emitDisconnected: false });
+                  this.setupOfflinePoll(trimmedName, pollInstance.chatMode);
+                }
                 return;
               }
+              pollInstance.offlineChecks = 0;
 
               const meta = this.parseMetadataFromHtml(html);
               if (meta) {
@@ -1870,7 +1944,9 @@ export class YoutubeChatClient {
             }
           }
         } catch (e) {}
-      }, 30000);
+      };
+      pollInstance.refreshMetaNow = refreshMetadata;
+      pollInstance.viewerIntervalId = setInterval(refreshMetadata, 30000);
 
     } catch (err) {
       console.error(`Failed to join YouTube stream "${trimmedName}":`, err);
@@ -1892,7 +1968,11 @@ export class YoutubeChatClient {
     if (poll) {
       if (poll.timeoutId) clearTimeout(poll.timeoutId);
       if (poll.viewerIntervalId) clearInterval(poll.viewerIntervalId);
+      try { poll.abortController?.abort(); } catch (e) {}
       this.activePolls.delete(pollKey);
+      if (this.activePolls.size === 0) {
+        this.removeLifecycleListeners();
+      }
       if (emitDisconnected) {
         this.onStatus(pollKey, 'disconnected');
       }
@@ -1901,6 +1981,7 @@ export class YoutubeChatClient {
   }
 
   disconnect() {
+    this.removeLifecycleListeners();
     if (this.pendingJoins) {
       this.pendingJoins.forEach(p => { p.aborted = true; });
       this.pendingJoins.clear();
@@ -1908,33 +1989,55 @@ export class YoutubeChatClient {
     this.activePolls.forEach(poll => {
       if (poll.timeoutId) clearTimeout(poll.timeoutId);
       if (poll.viewerIntervalId) clearInterval(poll.viewerIntervalId);
+      try { poll.abortController?.abort(); } catch (e) {}
     });
     this.activePolls.clear();
+  }
+
+  /** Fetches and applies a fresh live chat continuation token for an active poll. */
+  async refreshContinuationToken(poll, channelName) {
+    if (!poll?.videoId) return false;
+    try {
+      const chatPageUrl = `https://www.youtube.com/live_chat?v=${poll.videoId}`;
+      const chatHtml = await this.fetchWithProxyFallback(chatPageUrl);
+      if (chatHtml) {
+        const chatParams = this.extractInnertubeParams(chatHtml, poll.chatMode);
+        if (chatParams.continuationToken) {
+          poll.continuationToken = chatParams.continuationToken;
+          if (chatParams.apiKey) poll.apiKey = chatParams.apiKey;
+          poll.retryCount = 0;
+          poll.emptyTokenCount = 0;
+          poll.nextPollDelay = 3000;
+          return true;
+        }
+      }
+    } catch (err) {
+      console.warn(`YouTube client: failed to acquire token for ${channelName}:`, err.message);
+    }
+    return false;
   }
 
   async pollChat(channelName) {
     const pollKey = (channelName || '').toLowerCase().replace(/^@+/, '').trim();
     const poll = this.activePolls.get(pollKey) || this.activePolls.get(channelName);
     if (!poll || !poll.apiKey) return;
-    if (poll.isPolling) return; // Prevent concurrent requests for same token
+    if (poll.isPolling) {
+      // Never allow a hung mobile socket to wedge polling indefinitely
+      if (poll.pollStartedAt && (Date.now() - poll.pollStartedAt > 15000)) {
+        try { poll.abortController?.abort(); } catch (e) {}
+        poll.abortController = null;
+        poll.isPolling = false;
+      } else {
+        return;
+      }
+    }
     poll.isPolling = true;
+    poll.pollStartedAt = Date.now();
 
     // If continuation token is missing, attempt to acquire it from live chat page
     if (!poll.continuationToken && poll.videoId) {
-      try {
-        console.log(`YouTube client: acquiring continuation token for ${channelName}...`);
-        const chatPageUrl = `https://www.youtube.com/live_chat?v=${poll.videoId}`;
-        const chatHtml = await this.fetchWithProxyFallback(chatPageUrl);
-        if (chatHtml) {
-          const chatParams = this.extractInnertubeParams(chatHtml, poll.chatMode);
-          if (chatParams.continuationToken) {
-            poll.continuationToken = chatParams.continuationToken;
-            if (chatParams.apiKey) poll.apiKey = chatParams.apiKey;
-          }
-        }
-      } catch (err) {
-        console.warn(`YouTube client: failed to acquire token for ${channelName}:`, err.message);
-      }
+      console.log(`YouTube client: acquiring continuation token for ${channelName}...`);
+      await this.refreshContinuationToken(poll, channelName);
     }
 
     if (!poll.continuationToken) {
@@ -1954,8 +2057,11 @@ export class YoutubeChatClient {
         continuation: poll.continuationToken
       };
 
-      // 1. Try dedicated query proxy (/api/youtube/proxy)
+      // 1. Try dedicated query proxy (/api/youtube/proxy) with strict timeout
       let response;
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      poll.abortController = controller;
+      const fetchTimer = controller ? setTimeout(() => controller.abort(), 12000) : null;
       try {
         const queryEndpoint = `/api/youtube/proxy?url=${encodeURIComponent(endpoint)}`;
         response = await fetch(queryEndpoint, {
@@ -1963,32 +2069,32 @@ export class YoutubeChatClient {
           headers: {
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify(payload)
+          body: JSON.stringify(payload),
+          cache: 'no-store',
+          signal: controller ? controller.signal : undefined
         });
         if (!response.ok) {
           throw new Error(`Query proxy responded with status ${response.status}`);
         }
       } catch (err2) {
         poll.retryCount = (poll.retryCount || 0) + 1;
+        poll.nextPollDelay = Math.min(10000, 3000 + poll.retryCount * 2000);
         if (poll.retryCount >= 2 && poll.videoId) {
-          try {
-            console.log(`YouTube client: refreshing live chat tokens for ${channelName} after poll errors...`);
-            const chatPageUrl = `https://www.youtube.com/live_chat?v=${poll.videoId}`;
-            const chatHtml = await this.fetchWithProxyFallback(chatPageUrl);
-            if (chatHtml) {
-              const chatParams = this.extractInnertubeParams(chatHtml, poll.chatMode);
-              if (chatParams.continuationToken) {
-                poll.continuationToken = chatParams.continuationToken;
-                poll.retryCount = 0;
-              }
-            }
-          } catch(e) {}
+          console.log(`YouTube client: refreshing live chat tokens for ${channelName} after poll errors...`);
+          await this.refreshContinuationToken(poll, channelName);
         }
         return;
+      } finally {
+        if (fetchTimer) clearTimeout(fetchTimer);
+        if (poll.abortController === controller) {
+          poll.abortController = null;
+        }
       }
 
       const data = await response.json();
       poll.retryCount = 0; // reset on success
+      poll.nextPollDelay = 3000;
+      poll.lastSuccessfulPollAt = Date.now();
       
       let nextToken = null;
       const contents = data.continuationContents;
@@ -2264,12 +2370,21 @@ export class YoutubeChatClient {
 
       if (nextToken) {
         poll.continuationToken = (typeof nextToken === 'string' && nextToken.includes('%')) ? decodeURIComponent(nextToken) : nextToken;
+        poll.emptyTokenCount = 0;
+      } else if (poll.videoId) {
+        poll.emptyTokenCount = (poll.emptyTokenCount || 0) + 1;
+        if (poll.emptyTokenCount >= 3) {
+          console.log(`YouTube client: refreshing stale continuation token for ${channelName} after ${poll.emptyTokenCount} empty token responses...`);
+          await this.refreshContinuationToken(poll, channelName);
+        }
       }
 
     } catch (e) {
       console.error(`Error polling YouTube chat for ${channelName}:`, e);
+      poll.nextPollDelay = Math.min(10000, 3000 + ((poll.retryCount || 0) + 1) * 2000);
     } finally {
       poll.isPolling = false;
+      poll.abortController = null;
     }
   }
 

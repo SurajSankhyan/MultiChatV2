@@ -8,6 +8,20 @@ import { decryptCookie } from '@/lib/cryptoCookie';
 import { formatInnertubeCookie } from '@/lib/innertubeSession';
 
 const DEFAULT_INNERTUBE_KEY = 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8';
+const UPSTREAM_TIMEOUT_MS = 10000;
+const COOKIE_CACHE_TTL_MS = 45000;
+
+const cookieCache = new Map<string, { value: string | undefined; expiresAt: number }>();
+
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = UPSTREAM_TIMEOUT_MS): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -26,7 +40,13 @@ function generateSapisidHash(cookie: string): string | null {
 }
 
 
-async function fetchUserCookieFromDB(channel: string | null): Promise<string | undefined> {
+async function fetchUserCookieFromDB(channel: string | null): Promise<{ cookie: string | undefined; cacheKey: string }> {
+  const cacheKey = (channel || '__default__').toLowerCase().replace(/^@+/, '').trim() || '__default__';
+  const cached = cookieCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { cookie: cached.value, cacheKey };
+  }
+
   let userCookie = undefined;
   try {
     const { data: rows } = await asSupabase
@@ -56,7 +76,10 @@ async function fetchUserCookieFromDB(channel: string | null): Promise<string | u
   } catch (e: any) {
     console.warn('[Proxy API] Failed to fetch cookie from DB:', e.message);
   }
-  return userCookie || process.env.YOUTUBE_COOKIE;
+
+  const resolved = userCookie || process.env.YOUTUBE_COOKIE;
+  cookieCache.set(cacheKey, { value: resolved, expiresAt: Date.now() + COOKIE_CACHE_TTL_MS });
+  return { cookie: resolved, cacheKey };
 }
 
 function extractChannelFromUrl(url: string): string | null {
@@ -93,7 +116,7 @@ export async function GET(request: Request) {
   headers.set('Accept-Language', 'en-US,en;q=0.9');
   headers.set('Referer', isMobile ? 'https://m.youtube.com/' : 'https://www.youtube.com/');
   const channel = extractChannelFromUrl(targetUrl);
-  const dbCookie = await fetchUserCookieFromDB(channel);
+  const { cookie: dbCookie, cacheKey } = await fetchUserCookieFromDB(channel);
   if (dbCookie) {
     headers.set('Cookie', dbCookie);
     const auth = generateSapisidHash(dbCookie);
@@ -103,7 +126,10 @@ export async function GET(request: Request) {
   }
 
   try {
-    const res = await fetch(targetUrl, { headers, cache: 'no-store' });
+    const res = await fetchWithTimeout(targetUrl, { headers, cache: 'no-store' });
+    if (res.status === 401 || res.status === 403) {
+      cookieCache.delete(cacheKey);
+    }
     const text = await res.text();
     return new NextResponse(text, {
       status: res.status,
@@ -113,7 +139,11 @@ export async function GET(request: Request) {
       }
     });
   } catch (err: any) {
-    return new NextResponse(err.message, { status: 500, headers: corsHeaders });
+    const isTimeout = err?.name === 'AbortError';
+    return new NextResponse(isTimeout ? 'Upstream request timed out' : err.message, {
+      status: isTimeout ? 504 : 500,
+      headers: corsHeaders
+    });
   }
 }
 
@@ -141,7 +171,7 @@ export async function POST(request: Request) {
   headers.set('Sec-Fetch-Mode', 'cors');
   headers.set('Sec-Fetch-Site', 'same-origin');
   const channel = extractChannelFromUrl(targetUrl);
-  const dbCookie = await fetchUserCookieFromDB(channel);
+  const { cookie: dbCookie, cacheKey } = await fetchUserCookieFromDB(channel);
   if (dbCookie) {
     headers.set('Cookie', dbCookie);
     const auth = generateSapisidHash(dbCookie);
@@ -169,7 +199,10 @@ export async function POST(request: Request) {
       }
     };
 
-    const res = await fetch(targetUrl, { method: 'POST', headers, body: JSON.stringify(body) });
+    const res = await fetchWithTimeout(targetUrl, { method: 'POST', headers, body: JSON.stringify(body) });
+    if (res.status === 401 || res.status === 403) {
+      cookieCache.delete(cacheKey);
+    }
     let data = await res.json();
     
     // --- DELTA FILTERING OPTIMIZATION ---
@@ -224,6 +257,10 @@ export async function POST(request: Request) {
       headers: corsHeaders
     });
   } catch (err: any) {
-    return new NextResponse(err.message, { status: 500, headers: corsHeaders });
+    const isTimeout = err?.name === 'AbortError';
+    return new NextResponse(isTimeout ? 'Upstream request timed out' : err.message, {
+      status: isTimeout ? 504 : 500,
+      headers: corsHeaders
+    });
   }
 }
